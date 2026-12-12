@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOQ — Voice Over Quantum</title>
+  <meta name="description" content="Decentralized post-quantum encrypted messenger, voice &amp; BBS over Nostr.">
+  <meta property="og:title" content="VOQ — Voice Over Quantum">
+  <meta property="og:description" content="Open link or download VOQ — decentralized post-quantum messenger &amp; BBS over Nostr.">
+  <meta property="og:type" content="website">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' wss: https:; img-src data:; base-uri 'none'; form-action 'none';">
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #131924;
+      --card-alt: #0d121b;
+      --border: #253047;
+      --gold: #f0b90b;
+      --gold-dim: rgba(240, 185, 11, 0.14);
+      --text: #e6edf3;
+      --muted: #8b9bb4;
+      --danger: #ff5c5c;
+      --ok: #3fb950;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      background: radial-gradient(circle at top, #172033 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .badge {
+      background: var(--gold-dim);
+      color: var(--gold);
+      border: 1px solid rgba(240, 185, 11, 0.35);
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      padding: 6px 11px;
+      border-radius: 9px;
+    }
+    h1 {
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 2px;
+    }
+    .ver-pill {
+      background: rgba(63, 185, 80, 0.14);
+      color: var(--ok);
+      border: 1px solid rgba(63, 185, 80, 0.38);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .section-box {
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+    .target-type {
+      color: var(--gold);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+    }
+    .target-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .target-preview {
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 3px solid var(--gold);
+      border-radius: 6px;
+      padding: 9px 12px;
+      margin: 8px 0 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text);
+      white-space: pre-line;
+      word-break: break-word;
+    }
+    .preview-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .mono-uri {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      word-break: break-all;
+      color: var(--muted);
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button, a.btn-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 14.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: opacity 0.15s ease, transform 0.08s ease;
+      border: none;
+    }
+    button:active, a.btn-link:active { transform: scale(0.99); }
+    .btn-primary {
+      background: var(--gold);
+      color: #0b0e14;
+    }
+    .btn-secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .status {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 10px;
+      line-height: 1.45;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    .dl-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .dl-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .dl-date {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dl-hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.45;
+    }
+    .dl-hint code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--gold);
+      background: rgba(240, 185, 11, 0.08);
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .dl-list {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .dl-list-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .dl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .dl-row-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .dl-row-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .dl-row-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-all;
+    }
+    .dl-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .dl-mini-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--gold);
+      background: var(--gold-dim);
+      border: 1px solid rgba(240, 185, 11, 0.35);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .dl-mirror-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 7px;
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .notes-box {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      white-space: pre-line;
+      line-height: 1.45;
+    }
+    .footer-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.45;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="header-row">
+      <div class="brand">
+        <div class="badge">VOQ</div>
+        <div>
+          <h1>VOQ — Voice Over Quantum</h1>
+          <p id="subtitle" class="subtitle">Post-quantum messenger, voice &amp; BBS over Nostr</p>
+        </div>
+      </div>
+      <span id="ver-pill" class="ver-pill hidden"></span>
+    </div>
+
+    <!-- Deep-Link Handoff Card (shown only when #user / #echo / #post fragment is present) -->
+    <section id="deeplink-section" class="section-box hidden">
+      <div id="target-type" class="target-type"></div>
+      <div id="target-title" class="target-title hidden"></div>
+      <div id="target-preview" class="target-preview hidden">
+        <div id="preview-meta" class="preview-meta hidden"></div>
+        <div id="preview-body"></div>
+      </div>
+      <div id="target-uri" class="mono-uri"></div>
+      <div id="actions" class="actions">
+        <button id="btn-open" class="btn-primary" type="button">Open in VOQ</button>
+        <button id="btn-copy" class="btn-secondary" type="button">Copy voq:// link</button>
+      </div>
+      <div id="status" class="status"></div>
+    </section>
+
+    <!-- Distribution Download Section (always shown; primary CTA when no #fragment or VOQ not installed) -->
+    <section id="download-section" class="section-box">
+      <div class="dl-header">
+        <div id="dl-title" class="dl-title">Download VOQ</div>
+        <div id="dl-date" class="dl-date"></div>
+      </div>
+
+      <div id="primary-dl-wrap" class="hidden">
+        <a id="btn-primary-dl" class="btn-link btn-primary" href="#">Download VOQ</a>
+        <div id="primary-dl-hint" class="dl-hint hidden"></div>
+      </div>
+
+      <div id="dl-notes" class="notes-box hidden"></div>
+
+      <div id="dl-list-wrap" class="dl-list hidden">
+        <div id="dl-list-label" class="dl-list-label">All platforms &amp; SHA-256</div>
+        <div id="dl-rows"></div>
+      </div>
+
+      <div id="release-info" class="status">Loading release packages...</div>
+    </section>
+
+    <div id="footer-note" class="footer-note">
+      VOQ — St V33r1e Production · ◈ ⚡ ✦ · 2026
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var ALLOWED_TYPES = { user: true, echo: true, post: true };
+      var RELEASE_PUBLISHER_PUBKEY = "e8125901c6a7cfdedd37bcfc66068c3eda41febea3ef9869c2cbc2be0986b45b";
+      var PUBLIC_RELAYS = [
+        "wss://relay.primal.net",
+        "wss://relay.snort.social",
+        "wss://relay.damus.io",
+        "wss://nos.lol"
+      ];
+
+      var L = {
+        subtitle: "Post-quantum messenger, voice & BBS over Nostr",
+        openBtn: "Open in VOQ",
+        copyBtn: "Copy voq:// link",
+        opening: "Attempting to open VOQ...",
+        fallbackHint: "If VOQ did not open automatically, click 'Open in VOQ' or install VOQ below.",
+        copied: "Copied voq:// link to clipboard.",
+        copyManual: "Copy manually from the box above.",
+        badPath: "Invalid VOQ deep link path.",
+        badType: "Unsupported or restricted VOQ link type.",
+        typeContact: "VOQ: Contact",
+        typeEcho: "VOQ: Echo",
+        typePost: "VOQ: Post",
+        typePrivateEcho: "VOQ: Private Echo",
+        typePrivatePost: "VOQ: Private Post",
+        secretEchoHint: "This echo belongs to a secret network. Open in VOQ if you are a member.",
+        secretPostHint: "This post belongs to a secret network. Open in VOQ if you are a member.",
+        dlTitle: "Download VOQ",
+        dlFor: "Download for ",
+        allPlatforms: "All platforms & SHA-256",
+        dlBtn: "Download",
+        mirrorBtn: "Blossom",
+        loading: "Loading release packages...",
+        shHintMac: "After download, run in Terminal: <code>bash ~/Downloads/",
+        shHintLin: "After download, run in terminal: <code>bash ~/Downloads/",
+        noBuildIos: "iPhone / iPad (iOS) build is not available yet — you can download VOQ for other platforms below.",
+        noBuildOther: "No build matches your current platform — choose a download below.",
+        footer: "VOQ — St V33r1e Production · ◈ ⚡ ✦ · 2026"
+      };
+
+      document.getElementById("subtitle").textContent = L.subtitle;
+      document.getElementById("btn-open").textContent = L.openBtn;
+      document.getElementById("btn-copy").textContent = L.copyBtn;
+      document.getElementById("dl-title").textContent = L.dlTitle;
+      document.getElementById("dl-list-label").textContent = L.allPlatforms;
+      document.getElementById("release-info").textContent = L.loading;
+      document.getElementById("footer-note").textContent = L.footer;
+
+      function formatSize(bytes) {
+        if (!bytes || bytes <= 0) return "";
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      }
+
+      function safeDecode(s) {
+        try { return decodeURIComponent(String(s || "").replace(/\+/g, " ")); } catch (_) { return String(s || ""); }
+      }
+
+      function shortId(s) {
+        if (!s || s.length <= 20) return s || "";
+        return s.slice(0, 12) + "…" + s.slice(-6);
+      }
+
+      function npubToHex(npub) {
+        var str = String(npub || "").trim().toLowerCase();
+        if (str.indexOf("npub1") !== 0) return "";
+        var alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+        var data = str.slice(5);
+        if (data.length < 7) return "";
+        var vals = [];
+        for (var i = 0; i < data.length - 6; i++) {
+          var v = alphabet.indexOf(data[i]);
+          if (v < 0) return "";
+          vals.push(v);
+        }
+        var acc = 0, bits = 0, out = [];
+        for (var j = 0; j < vals.length; j++) {
+          acc = (acc << 5) | vals[j];
+          bits += 5;
+          while (bits >= 8) {
+            bits -= 8;
+            out.push((acc >> bits) & 0xff);
+          }
+        }
+        if (out.length !== 32) return "";
+        var hex = "";
+        for (var k = 0; k < out.length; k++) {
+          hex += (out[k] < 16 ? "0" : "") + out[k].toString(16);
+        }
+        return hex;
+      }
+
+      function cleanPostSnippet(raw) {
+        var text = String(raw || "").replace(/\r\n/g, "\n");
+        var cutIdx = text.search(/\n(?:\.\.\. |--- | \* Origin:)/);
+        if (cutIdx > 0) text = text.slice(0, cutIdx);
+        text = text.replace(/\n{3,}/g, "\n\n").trim();
+        if (text.length > 280) text = text.slice(0, 277).trim() + "…";
+        return text;
+      }
+
+      function detectClientOS() {
+        var ua = (navigator.userAgent || "").toLowerCase();
+        var plat = (navigator.platform || "").toLowerCase();
+        if (/iphone|ipad|ipod/.test(ua) || (plat === "macintel" && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1)) {
+          return "ios";
+        }
+        if (ua.indexOf("android") >= 0) return "android";
+        if (ua.indexOf("win") >= 0 || plat.indexOf("win") >= 0) return "windows";
+        if (ua.indexOf("mac") >= 0 || plat.indexOf("mac") >= 0) return "macos";
+        if (ua.indexOf("linux") >= 0 || plat.indexOf("linux") >= 0) {
+          if (ua.indexOf("aarch64") >= 0 || ua.indexOf("arm64") >= 0 || plat.indexOf("aarch64") >= 0) {
+            return "linux-arm64";
+          }
+          return "linux-amd64";
+        }
+        return "";
+      }
+
+      function parseHashDeepLink(rawHash) {
+        var frag = String(rawHash || "").replace(/^#+\/?/, "").trim();
+        if (!frag) return null;
+        var qIdx = frag.indexOf("?");
+        var pathPart = qIdx >= 0 ? frag.slice(0, qIdx) : frag;
+        var queryPart = qIdx >= 0 ? frag.slice(qIdx + 1) : "";
+
+        var segs = pathPart.split("/").filter(Boolean);
+        if (segs.length < 2) {
+          return { error: L.badPath };
+        }
+        var kind = segs[0].toLowerCase();
+        if (kind === "secret-net" || !ALLOWED_TYPES[kind]) {
+          return { error: L.badType };
+        }
+        var targetId = segs.slice(1).join("/");
+
+        var cleanParams = [];
+        var meta = { name: "", area: "", net: "" };
+        if (queryPart) {
+          queryPart.split("&").forEach(function (kv) {
+            if (!kv) return;
+            var eq = kv.indexOf("=");
+            var k = (eq >= 0 ? kv.slice(0, eq) : kv).toLowerCase();
+            var v = eq >= 0 ? safeDecode(kv.slice(eq + 1)).trim() : "";
+            if (k === "relay" || k === "relays") return;
+            if (k === "name" || k === "area" || k === "net") {
+              cleanParams.push(kv);
+              meta[k] = v;
+            }
+          });
+        }
+
+        if (meta.net) {
+          return { error: L.badType };
+        }
+
+        var voqURI = "voq://" + kind + "/" + targetId + (cleanParams.length ? "?" + cleanParams.join("&") : "");
+        return {
+          kind: kind,
+          targetId: targetId,
+          voqURI: voqURI,
+          name: meta.name,
+          area: meta.area,
+          net: meta.net
+        };
+      }
+
+      var dlSection = document.getElementById("deeplink-section");
+      var targetType = document.getElementById("target-type");
+      var targetTitle = document.getElementById("target-title");
+      var targetPreview = document.getElementById("target-preview");
+      var previewMeta = document.getElementById("preview-meta");
+      var previewBody = document.getElementById("preview-body");
+      var targetURI = document.getElementById("target-uri");
+      var actions = document.getElementById("actions");
+      var btnOpen = document.getElementById("btn-open");
+      var btnCopy = document.getElementById("btn-copy");
+      var statusEl = document.getElementById("status");
+      var activePreviewToken = 0;
+
+      function setPreview(metaText, bodyText) {
+        if (!metaText && !bodyText) {
+          targetPreview.classList.add("hidden");
+          return;
+        }
+        if (metaText) {
+          previewMeta.textContent = metaText;
+          previewMeta.classList.remove("hidden");
+        } else {
+          previewMeta.textContent = "";
+          previewMeta.classList.add("hidden");
+        }
+        previewBody.textContent = bodyText || "";
+        targetPreview.classList.remove("hidden");
+      }
+
+      function queryPublicEvent(filter, onEvent) {
+        if (typeof WebSocket === "undefined") return;
+        var token = activePreviewToken;
+        var found = false;
+        var sockets = [];
+        function closeAll() {
+          sockets.forEach(function (ws) { try { ws.close(); } catch (_) {} });
+        }
+        PUBLIC_RELAYS.forEach(function (url) {
+          try {
+            var ws = new WebSocket(url);
+            sockets.push(ws);
+            var subId = "voq_pv_" + Math.floor(Math.random() * 1e6);
+            ws.onopen = function () {
+              if (found || token !== activePreviewToken) { try { ws.close(); } catch (_) {} return; }
+              ws.send(JSON.stringify(["REQ", subId, filter]));
+            };
+            ws.onmessage = function (ev) {
+              if (found || token !== activePreviewToken) return;
+              try {
+                var msg = JSON.parse(ev.data);
+                if (msg[0] === "EVENT" && msg[2]) {
+                  found = true;
+                  closeAll();
+                  onEvent(msg[2]);
+                }
+              } catch (_) {}
+            };
+          } catch (_) {}
+        });
+        setTimeout(closeAll, 4500);
+      }
+
+      function handleHash() {
+        activePreviewToken++;
+        var parsed = parseHashDeepLink(window.location.hash);
+        if (!parsed) {
+          dlSection.classList.add("hidden");
+          document.title = "VOQ — Voice Over Quantum";
+          return;
+        }
+        dlSection.classList.remove("hidden");
+        setPreview("", "");
+        if (parsed.error) {
+          targetType.textContent = "VOQ";
+          targetTitle.classList.add("hidden");
+          targetURI.textContent = "";
+          actions.classList.add("hidden");
+          statusEl.textContent = parsed.error;
+          statusEl.className = "status error";
+          return;
+        }
+
+        actions.classList.remove("hidden");
+        targetType.textContent = parsed.kind;
+        targetURI.textContent = parsed.voqURI;
+        statusEl.textContent = L.opening;
+        statusEl.className = "status";
+
+        var headline = "";
+        if (parsed.kind === "user") {
+          var contactLabel = parsed.name || shortId(parsed.targetId);
+          headline = L.typeContact + " — " + contactLabel;
+          var pkHex = npubToHex(parsed.targetId);
+          if (pkHex) {
+            queryPublicEvent({ kinds: [0], authors: [pkHex], limit: 1 }, function (ev) {
+              try {
+                var prof = JSON.parse(ev.content || "{}");
+                var bestName = (prof.display_name || prof.name || "").trim();
+                var about = (prof.about || "").trim();
+                if (bestName) {
+                  var updatedTitle = L.typeContact + " — " + bestName;
+                  targetTitle.textContent = updatedTitle;
+                  document.title = updatedTitle;
+                }
+                if (about) {
+                  if (about.length > 220) about = about.slice(0, 217).trim() + "…";
+                  setPreview("", about);
+                }
+              } catch (_) {}
+            });
+          }
+        } else if (parsed.kind === "echo") {
+          if (parsed.net) {
+            headline = L.typePrivateEcho;
+            setPreview("", L.secretEchoHint);
+          } else {
+            headline = L.typeEcho + " — " + safeDecode(parsed.targetId);
+          }
+        } else if (parsed.kind === "post") {
+          if (parsed.net) {
+            headline = L.typePrivatePost;
+            setPreview("", L.secretPostHint);
+          } else {
+            headline = parsed.area ? (L.typePost + " — " + parsed.area) : L.typePost;
+            if (/^[0-9a-f]{64}$/i.test(parsed.targetId)) {
+              queryPublicEvent({ ids: [parsed.targetId.toLowerCase()], limit: 1 }, function (ev) {
+                var subj = "", nick = "", area = parsed.area;
+                if (Array.isArray(ev.tags)) {
+                  ev.tags.forEach(function (t) {
+                    if (!Array.isArray(t) || t.length < 2) return;
+                    if (t[0] === "subject" && !subj) subj = String(t[1]).trim();
+                    if (t[0] === "nick" && !nick) nick = String(t[1]).trim();
+                    if (t[0] === "area" && !area) area = String(t[1]).trim();
+                  });
+                }
+                if (area && !parsed.area) {
+                  var updatedPostTitle = L.typePost + " — " + area;
+                  targetTitle.textContent = updatedPostTitle;
+                  document.title = updatedPostTitle;
+                }
+                var metaParts = [];
+                if (nick) metaParts.push(nick);
+                if (subj) metaParts.push(subj);
+                if (ev.created_at) {
+                  try { metaParts.push(new Date(ev.created_at * 1000).toLocaleDateString()); } catch (_) {}
+                }
+                var snippet = cleanPostSnippet(ev.content);
+                if (metaParts.length || snippet) {
+                  setPreview(metaParts.join(" · "), snippet);
+                }
+              });
+            }
+          }
+        }
+
+        if (headline) {
+          targetTitle.textContent = headline;
+          targetTitle.classList.remove("hidden");
+          document.title = headline;
+        } else {
+          targetTitle.classList.add("hidden");
+        }
+
+        var openApp = function () {
+          window.location.href = parsed.voqURI;
+        };
+        btnOpen.onclick = openApp;
+        btnCopy.onclick = function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(parsed.voqURI).then(function () {
+              statusEl.textContent = L.copied;
+              statusEl.className = "status ok";
+            }).catch(function () {
+              statusEl.textContent = L.copyManual;
+            });
+          } else {
+            statusEl.textContent = L.copyManual;
+          }
+        };
+
+        setTimeout(openApp, 150);
+        setTimeout(function () {
+          if (!document.hidden) {
+            statusEl.textContent = L.fallbackHint;
+          }
+        }, 1600);
+      }
+
+      window.addEventListener("hashchange", handleHash);
+      handleHash();
+
+      function pickRecommendedDownload(downloads, osKey) {
+        if (!downloads || !downloads.length || !osKey) return null;
+        var i;
+        for (i = 0; i < downloads.length; i++) {
+          if (downloads[i].id === osKey || downloads[i].os === osKey) return downloads[i];
+        }
+        if (osKey === "linux-amd64" || osKey === "linux-arm64") {
+          for (i = 0; i < downloads.length; i++) {
+            if (String(downloads[i].os || "").indexOf("linux") === 0) return downloads[i];
+          }
+        }
+        return null;
+      }
+
+      function renderVersionData(info) {
+        if (!info) return;
+        var verPill = document.getElementById("ver-pill");
+        var dlTitle = document.getElementById("dl-title");
+        var dlDate = document.getElementById("dl-date");
+        var dlNotes = document.getElementById("dl-notes");
+        var primaryWrap = document.getElementById("primary-dl-wrap");
+        var btnPrimary = document.getElementById("btn-primary-dl");
+        var primaryHint = document.getElementById("primary-dl-hint");
+        var listWrap = document.getElementById("dl-list-wrap");
+        var rowsEl = document.getElementById("dl-rows");
+        var relInfo = document.getElementById("release-info");
+
+        if (info.version_name) {
+          var vClean = String(info.version_name).replace(/^v/i, "");
+          verPill.textContent = "v" + vClean;
+          verPill.classList.remove("hidden");
+          dlTitle.textContent = L.dlTitle + " v" + vClean;
+        }
+        if (info.released_at) {
+          var d = new Date(info.released_at * 1000);
+          if (!isNaN(d.getTime())) {
+            dlDate.textContent = d.toISOString().slice(0, 10);
+          }
+        }
+        if (info.release_notes) {
+          dlNotes.textContent = info.release_notes;
+          dlNotes.classList.remove("hidden");
+        }
+
+        var items = Array.isArray(info.downloads) ? info.downloads : [];
+        if (!items.length) {
+          relInfo.textContent = info.version_name
+            ? ("VOQ v" + String(info.version_name).replace(/^v/i, ""))
+            : "Android · Windows · macOS · Linux";
+          return;
+        }
+
+        relInfo.classList.add("hidden");
+        function resolveDownloadHref(it) {
+          if (it.file_name) {
+            return "downloads/" + encodeURIComponent(it.file_name);
+          }
+          if (it.path) {
+            return String(it.path).replace(/^\/+/, "");
+          }
+          return (it.blossom_urls && it.blossom_urls[0]) || "#";
+        }
+        function isCrossOriginUrl(u) {
+          return /^https?:\/\//i.test(String(u || "")) && u.indexOf(window.location.origin) !== 0;
+        }
+        function downloadWithExactName(url, fileName, btnEl) {
+          if (!fileName || typeof fetch === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined" || !URL.createObjectURL) {
+            window.location.href = url;
+            return;
+          }
+          if (btnEl.getAttribute("data-dl-busy") === "1") return;
+          var origText = btnEl.textContent;
+          btnEl.setAttribute("data-dl-busy", "1");
+          btnEl.textContent = "⏳ 0%";
+          fetch(url, { mode: "cors" })
+            .then(function (resp) {
+              if (!resp.ok) throw new Error("HTTP " + resp.status);
+              var total = parseInt(resp.headers.get("content-length") || "0", 10) || 0;
+              if (!resp.body || !resp.body.getReader) {
+                return resp.blob();
+              }
+              var reader = resp.body.getReader();
+              var chunks = [];
+              var loaded = 0;
+              function pump() {
+                return reader.read().then(function (res) {
+                  if (res.done) {
+                    return new Blob(chunks, { type: "application/octet-stream" });
+                  }
+                  chunks.push(res.value);
+                  loaded += res.value.byteLength || res.value.length || 0;
+                  if (total > 0) {
+                    var pct = Math.min(99, Math.floor((loaded * 100) / total));
+                    btnEl.textContent = "⏳ " + pct + "%";
+                  } else {
+                    btnEl.textContent = "⏳ " + (loaded / (1024 * 1024)).toFixed(1) + " MB";
+                  }
+                  return pump();
+                });
+              }
+              return pump();
+            })
+            .then(function (blob) {
+              var blobUrl = URL.createObjectURL(blob);
+              var a = document.createElement("a");
+              a.style.display = "none";
+              a.href = blobUrl;
+              a.download = fileName;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(function () {
+                try { document.body.removeChild(a); } catch (_) {}
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+              }, 60000);
+              btnEl.textContent = origText;
+              btnEl.removeAttribute("data-dl-busy");
+            })
+            .catch(function () {
+              btnEl.textContent = origText;
+              btnEl.removeAttribute("data-dl-busy");
+              window.open(url, "_blank", "noopener,noreferrer");
+            });
+        }
+        function bindExactDownload(anchorEl, url, fileName) {
+          anchorEl.onclick = function (e) {
+            if (!isCrossOriginUrl(url) || !fileName) return;
+            e.preventDefault();
+            downloadWithExactName(url, fileName, anchorEl);
+          };
+        }
+        var osKey = detectClientOS();
+        var rec = pickRecommendedDownload(items, osKey);
+        if (rec) {
+          var recHref = resolveDownloadHref(rec);
+          btnPrimary.href = recHref;
+          if (rec.file_name) btnPrimary.setAttribute("download", rec.file_name);
+          var sz = formatSize(rec.size);
+          btnPrimary.textContent = "⬇️ " + L.dlFor + rec.label + (sz ? " (" + sz + ")" : "");
+          btnPrimary.classList.remove("hidden");
+          primaryWrap.classList.remove("hidden");
+          bindExactDownload(btnPrimary, recHref, rec.file_name);
+
+          if (rec.file_name && /\.sh$/i.test(rec.file_name)) {
+            primaryHint.innerHTML = (rec.os === "macos" ? L.shHintMac : L.shHintLin) +
+              rec.file_name.replace(/[<>&"]/g, "") + "</code>";
+            primaryHint.classList.remove("hidden");
+          } else {
+            primaryHint.classList.add("hidden");
+          }
+        } else {
+          btnPrimary.classList.add("hidden");
+          primaryHint.textContent = osKey === "ios" ? L.noBuildIos : L.noBuildOther;
+          primaryHint.classList.remove("hidden");
+          primaryWrap.classList.remove("hidden");
+        }
+
+        rowsEl.innerHTML = "";
+        items.forEach(function (it) {
+          var row = document.createElement("div");
+          row.className = "dl-row";
+
+          var infoDiv = document.createElement("div");
+          infoDiv.className = "dl-row-info";
+
+          var nameDiv = document.createElement("div");
+          nameDiv.className = "dl-row-name";
+          var szStr = formatSize(it.size);
+          nameDiv.textContent = it.label + (szStr ? " · " + szStr : "");
+
+          var metaDiv = document.createElement("div");
+          metaDiv.className = "dl-row-meta";
+          var shortSha = it.sha256 ? (it.sha256.slice(0, 12) + "…" + it.sha256.slice(-8)) : "";
+          metaDiv.textContent = (it.file_name || "") + (shortSha ? " · sha256: " + shortSha : "");
+          if (it.sha256) metaDiv.title = "SHA-256: " + it.sha256;
+
+          infoDiv.appendChild(nameDiv);
+          infoDiv.appendChild(metaDiv);
+
+          var actDiv = document.createElement("div");
+          actDiv.className = "dl-row-actions";
+
+          var aMain = document.createElement("a");
+          aMain.className = "dl-mini-btn";
+          var mainHref = resolveDownloadHref(it);
+          aMain.href = mainHref;
+          if (it.file_name) aMain.setAttribute("download", it.file_name);
+          aMain.textContent = L.dlBtn;
+          bindExactDownload(aMain, mainHref, it.file_name);
+          actDiv.appendChild(aMain);
+
+          if (it.blossom_urls && it.blossom_urls.length > 0) {
+            var aMir = document.createElement("a");
+            aMir.className = "dl-mirror-btn";
+            aMir.href = it.blossom_urls[0];
+            aMir.target = "_blank";
+            aMir.rel = "noopener noreferrer";
+            aMir.textContent = L.mirrorBtn;
+            aMir.title = "Direct Blossom blob mirror";
+            bindExactDownload(aMir, it.blossom_urls[0], it.file_name);
+            actDiv.appendChild(aMir);
+          }
+
+          row.appendChild(infoDiv);
+          row.appendChild(actDiv);
+          rowsEl.appendChild(row);
+        });
+
+        listWrap.classList.remove("hidden");
+      }
+
+      // 1. Fetch signed downloads/version.json (works on both Nsite root and GitHub Pages subpath)
+      var verAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var verTimer = setTimeout(function () {
+        if (verAbort) { try { verAbort.abort(); } catch (_) {} }
+      }, 4500);
+      fetch("downloads/version.json", verAbort ? { cache: "no-store", signal: verAbort.signal } : { cache: "no-store" })
+        .then(function (r) {
+          clearTimeout(verTimer);
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (data) {
+          renderVersionData(data);
+        })
+        .catch(function () {
+          clearTimeout(verTimer);
+          // 2. Fallback: query latest Kind 30099 release manifest from official VOQ publisher on Nostr relays
+          fetchLatestReleaseFromNostr();
+        });
+
+      function fetchLatestReleaseFromNostr() {
+        var relInfo = document.getElementById("release-info");
+        if (typeof WebSocket === "undefined") {
+          relInfo.textContent = "Android · Windows · macOS · Linux";
+          return;
+        }
+        var best = null;
+        var done = false;
+        var sockets = [];
+
+        PUBLIC_RELAYS.forEach(function (url) {
+          try {
+            var ws = new WebSocket(url);
+            sockets.push(ws);
+            var subId = "voq_rel_" + Math.floor(Math.random() * 1e6);
+            ws.onopen = function () {
+              ws.send(JSON.stringify(["REQ", subId, {
+                kinds: [30099],
+                authors: [RELEASE_PUBLISHER_PUBKEY],
+                "#d": ["nostr-golded-release"],
+                limit: 1
+              }]));
+            };
+            ws.onmessage = function (ev) {
+              try {
+                var msg = JSON.parse(ev.data);
+                if (msg[0] === "EVENT" && msg[2] && msg[2].pubkey === RELEASE_PUBLISHER_PUBKEY && msg[2].content) {
+                  var m = JSON.parse(msg[2].content);
+                  if (m && m.version_name && (!best || (m.version_code || 0) > (best.version_code || 0))) {
+                    best = m;
+                    renderVersionData({
+                      version_name: m.version_name,
+                      version_code: m.version_code,
+                      released_at: m.released_at,
+                      release_notes: m.release_notes,
+                      downloads: []
+                    });
+                  }
+                }
+              } catch (_) {}
+            };
+          } catch (_) {}
+        });
+
+        setTimeout(function () {
+          if (done) return;
+          done = true;
+          sockets.forEach(function (ws) {
+            try { ws.close(); } catch (_) {}
+          });
+          if (!best) {
+            relInfo.textContent = "Android · Windows · macOS · Linux";
+          }
+        }, 4000);
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+{
+  "version_name": "1.0.77",
+  "version_code": 77,
+  "released_at": 1797015619,
+  "release_notes": "v1.0.77: Fix Android Profile Security Save button (KeyStore fallback on PIN-only devices, API<30 cipher init order, inline error display & saving indicator)",
+  "downloads": [
+    {
+      "id": "android",
+      "os": "android",
+      "label": "Android (APK)",
+      "path": "/downloads/voq.apk",
+      "file_name": "voq.apk",
+      "size": 18158765,
+      "sha256": "a556222b4e407b68283faa7d41aed7cbba1ba92f90347d47d97154eaf992b63d"
+    },
+    {
+      "id": "windows",
+      "os": "windows",
+      "label": "Windows x64 (Setup .exe)",
+      "path": "/downloads/VOQ-Setup-x64.exe",
+      "file_name": "VOQ-Setup-x64.exe",
+      "size": 9526220,
+      "sha256": "c3b03d289ded7507e379472c2cc9bb25c18e51aeb4fa276329979f4c5a1ba93d"
+    },
+    {
+      "id": "macos",
+      "os": "macos",
+      "label": "macOS Apple Silicon (Installer)",
+      "path": "/downloads/voq-installer-macos-arm64.sh",
+      "file_name": "voq-installer-macos-arm64.sh",
+      "size": 11442454,
+      "sha256": "63369617570f962db4f3452e56d9f8640fc233f787c0d5f00eb6fbeb06b99782"
+    },
+    {
+      "id": "linux-arm64",
+      "os": "linux-arm64",
+      "label": "Linux ARM64 (Installer)",
+      "path": "/downloads/voq-installer-linux-arm64.sh",
+      "file_name": "voq-installer-linux-arm64.sh",
+      "size": 11078956,
+      "sha256": "425ca92c4074e0624ed140f9514301aac4a71ec733139a9af7d2060b927a42df"
+    },
+    {
+      "id": "linux-amd64",
+      "os": "linux-amd64",
+      "label": "Linux x86_64 (Installer)",
+      "path": "/downloads/voq-installer-linux-amd64.sh",
+      "file_name": "voq-installer-linux-amd64.sh",
+      "size": 11869844,
+      "sha256": "c85b1540636e09c54cb18140768c72f308c6feccd7d16dc1b2e7dc6847b4aa38"
+    }
+  ]
+}
