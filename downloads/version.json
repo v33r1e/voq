@@ -1,0 +1,73 @@
+{
+  "version_name": "1.0.85",
+  "version_code": 85,
+  "released_at": 1797652283,
+  "release_notes": "UTF-8-safe cross-platform OS text clipboard (native macOS NSPasteboard, Windows Win32 CF_UNICODETEXT, Linux Wayland/X11 UTF8_STRING), layout-independent Cmd/Ctrl+A/C/V shortcuts, and custom right-click Cut/Copy/Paste/Select All context menu for Desktop GUI inputs.",
+  "downloads": [
+    {
+      "id": "android",
+      "os": "android",
+      "label": "Android (APK)",
+      "path": "/downloads/voq.apk",
+      "file_name": "voq.apk",
+      "size": 18549976,
+      "sha256": "55e1eff45a2238500ad0503bc28c4706c199366b2df2b9d714738daaf60ed478",
+      "blossom_urls": [
+        "https://blossom.primal.net/55e1eff45a2238500ad0503bc28c4706c199366b2df2b9d714738daaf60ed478.apk",
+        "https://nostr.download/55e1eff45a2238500ad0503bc28c4706c199366b2df2b9d714738daaf60ed478.apk"
+      ]
+    },
+    {
+      "id": "windows",
+      "os": "windows",
+      "label": "Windows x64 (Setup .exe)",
+      "path": "/downloads/VOQ-Setup-x64.exe",
+      "file_name": "VOQ-Setup-x64.exe",
+      "size": 9686249,
+      "sha256": "339715787f791e569577e9448b3e4e3fd1b06cabd70bae8ccc8476400b2b95a9",
+      "blossom_urls": [
+        "https://blossom.primal.net/339715787f791e569577e9448b3e4e3fd1b06cabd70bae8ccc8476400b2b95a9.exe",
+        "https://nostr.download/339715787f791e569577e9448b3e4e3fd1b06cabd70bae8ccc8476400b2b95a9.exe"
+      ]
+    },
+    {
+      "id": "macos",
+      "os": "macos",
+      "label": "macOS Apple Silicon (Installer)",
+      "path": "/downloads/voq-installer-macos-arm64.sh",
+      "file_name": "voq-installer-macos-arm64.sh",
+      "size": 11677062,
+      "sha256": "5ffbd6b13d82628573fc3bbf850c9ca2ec6b20e6cd184ca9ca824cf9ec78151a",
+      "blossom_urls": [
+        "https://blossom.primal.net/5ffbd6b13d82628573fc3bbf850c9ca2ec6b20e6cd184ca9ca824cf9ec78151a.sh",
+        "https://nostr.download/5ffbd6b13d82628573fc3bbf850c9ca2ec6b20e6cd184ca9ca824cf9ec78151a.sh"
+      ]
+    },
+    {
+      "id": "linux-arm64",
+      "os": "linux-arm64",
+      "label": "Linux ARM64 (Installer)",
+      "path": "/downloads/voq-installer-linux-arm64.sh",
+      "file_name": "voq-installer-linux-arm64.sh",
+      "size": 11312936,
+      "sha256": "fe9cc510c09de1103fa37b75f3ab3dda880e6ca808bfddf4c2930555fdec7279",
+      "blossom_urls": [
+        "https://blossom.primal.net/fe9cc510c09de1103fa37b75f3ab3dda880e6ca808bfddf4c2930555fdec7279.sh",
+        "https://nostr.download/fe9cc510c09de1103fa37b75f3ab3dda880e6ca808bfddf4c2930555fdec7279.sh"
+      ]
+    },
+    {
+      "id": "linux-amd64",
+      "os": "linux-amd64",
+      "label": "Linux x86_64 (Installer)",
+      "path": "/downloads/voq-installer-linux-amd64.sh",
+      "file_name": "voq-installer-linux-amd64.sh",
+      "size": 12140916,
+      "sha256": "6db783c5dbe9f684d89781a07f8c77df65ea61be7c95f5565f451840f08bdc10",
+      "blossom_urls": [
+        "https://blossom.primal.net/6db783c5dbe9f684d89781a07f8c77df65ea61be7c95f5565f451840f08bdc10.sh",
+        "https://nostr.download/6db783c5dbe9f684d89781a07f8c77df65ea61be7c95f5565f451840f08bdc10.sh"
+      ]
+    }
+  ]
+}
