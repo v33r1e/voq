@@ -29,3 +29,6 @@ Du brauchst ein völlig eigenes „Taschen-BBS“? Erstelle dein eigenes geheime
 4. Veröffentliche deinen `Network Key` niemals in öffentlichen Echos oder fremden Messengern.
 
 **Tipp:** Lege für maximale Trennung ein eigenes Profil für dein geschlossenes Netzwerk an, damit du nicht versehentlich in ein öffentliches Echo schreibst.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

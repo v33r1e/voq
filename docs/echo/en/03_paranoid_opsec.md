@@ -31,3 +31,6 @@ If your threat model is above average, enable maximum protection in VOQ and foll
 - Don't reuse real-life nicknames, photos, avatars, or writing habits.
 - Don't open attachments from strangers outside a sandbox, even if asked to "just check a PDF."
 - Never store `nsec` in cloud drives, phone notes, or "Saved Messages" in other messengers.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

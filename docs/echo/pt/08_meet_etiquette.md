@@ -25,3 +25,6 @@ Escreva 3–5 linhas curtas:
 - Sem spam, golpes, doxxing ou propaganda duvidosa.
 - Respeite o anonimato alheio — não peça dados reais.
 - Infratores podem ir para sua **Lista negra** local (botão na mensagem) e somem do seu feed.
+
+---
+📥 **Baixar e instalar o VOQ:** https://v33r1e.github.io/voq

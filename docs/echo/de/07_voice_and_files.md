@@ -24,3 +24,6 @@ Mit VOQ kannst du ohne zentrale Server und ohne IP-Lecks telefonieren und Dateie
   - Videos werden sicher remuxt, PDF- und Office-Dokumente bereinigt, ausführbare Dateien im strengen Modus blockiert.
 
 **Empfehlung:** Nutze für vertrauliche Dateien das Preset **Paranoid** und prüfe vor dem Versand den Schlüssel-Fingerprint deines Gegenübers.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

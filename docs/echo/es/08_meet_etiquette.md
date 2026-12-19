@@ -25,3 +25,6 @@ Escribe 3–5 líneas breves:
 - Sin spam, estafas, doxxing ni publicidad dudosa.
 - Respeta el anonimato ajeno — no exijas datos reales.
 - Puedes añadir a infractores a tu **Lista negra** local (botón en el mensaje) para ocultar sus publicaciones.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

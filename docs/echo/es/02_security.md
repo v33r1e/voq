@@ -25,3 +25,6 @@ VOQ no tiene ningún servidor central que almacene tus mensajes o contactos. La 
 - **Red:** **Tor Fail-Closed Kill-Switch** (bloquea Clearnet si cae Tor), **Bucket Padding**, **Cover Traffic** y protección contra DoS por descifrado de prueba.
 - **BD local:** cifrado completo de SQLite (**ChaCha20 / SQLite3MultipleCiphers**) con `Argon2id`; en Android, vinculado a Android KeyStore.
 - **Actualizaciones (OTA):** doble hash (`SHA-256 + SHA3-512`), firma poscuántica (`Ed25519 + ML-DSA-65`) y protección contra downgrade.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

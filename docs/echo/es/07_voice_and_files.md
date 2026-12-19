@@ -24,3 +24,6 @@ VOQ te permite hacer llamadas de voz y enviar archivos sin servidores centrales 
   - los vídeos pasan por remux seguro, PDF y Office se sanean y los ejecutables se bloquean en modo estricto.
 
 **Recomendación:** para archivos confidenciales usa el preajuste **Paranoico** y verifica la huella de clave de tu contacto antes de enviar.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

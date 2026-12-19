@@ -30,3 +30,6 @@ Se o seu modelo de ameaças está acima do comum, ative a proteção máxima no 
 - Não reutilize apelidos, fotos, avatares ou trejeitos de escrita da vida real.
 - Não abra anexos de desconhecidos fora de uma sandbox, mesmo que peçam para «só olhar um PDF».
 - Nunca guarde seu `nsec` na nuvem, notas do celular ou em «Mensagens Salvas» de outros mensageiros.
+
+---
+📥 **Baixar e instalar o VOQ:** https://v33r1e.github.io/voq

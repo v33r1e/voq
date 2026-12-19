@@ -25,3 +25,6 @@ pin: true
 - **Double Ratchet + حفاظت از گراف اجتماعی:** NIP-59، موضوعات کور، Tor Fail-Closed Kill-Switch، Padding و Cover Traffic.
 - **تماس صوتی ۱.۲ کیلوبیت/ثانیه (Codec2) + اسکرمبلر DSP** حتی روی Tor.
 - **شبکه‌های اختصاصی ایزوله (`Network Key`)** و تالارهای BBS در یک برنامه (دسکتاپ، اندروید، TUI).
+
+---
+📥 **دانلود و نصب VOQ:** https://v33r1e.github.io/voq

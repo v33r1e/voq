@@ -30,3 +30,6 @@ Wenn dein Bedrohungsmodell höher ist als normal, aktiviere den maximalen Schutz
 - Verwende keine alten Spitznamen, Fotos, Avatare oder Sprachgewohnheiten aus dem echten Leben.
 - Öffne keine Anhänge von Fremden außerhalb einer Sandbox — auch kein „harmloses PDF“.
 - Speichere deinen `nsec` niemals in der Cloud, in Handy-Notizen oder in „Gespeicherten Nachrichten“ anderer Messenger.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

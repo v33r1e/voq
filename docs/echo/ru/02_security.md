@@ -25,3 +25,6 @@ pin: true
 - **Сеть:** **Tor Fail-Closed Kill-Switch** (при обрыве Tor Clearnet блокируется), **Bucket Padding**, **Cover Traffic** и защита от DoS-спама расшифровкой.
 - **Локальная БД:** полное шифрование базы SQLite (**ChaCha20 / SQLite3MultipleCiphers**) с ключом от `Argon2id`; на Android — привязка к Android KeyStore.
 - **Обновления (OTA):** двойной хеш (`SHA-256 + SHA3-512`), постквантовая подпись (`Ed25519 + ML-DSA-65`) и защита от отката версий.
+
+---
+📥 **Скачать и установить VOQ:** https://v33r1e.github.io/voq

@@ -25,3 +25,6 @@ pin: true
 - **Double Ratchet + защита социального графа:** NIP-59, слепые топики, Tor Fail-Closed Kill-Switch, Padding и Cover Traffic.
 - **Голос 1.2 кбит/с (Codec2) + DSP-скремблер** для звонков даже через Tor.
 - **Свои закрытые сети (`Network Key`)** и BBS-эхоконференции в одном приложении (Desktop, Android, TUI).
+
+---
+📥 **Скачать и установить VOQ:** https://v33r1e.github.io/voq

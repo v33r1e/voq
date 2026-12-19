@@ -25,3 +25,6 @@ VOQ 没有任何存储消息或联系人的中心服务器。安全防护分布�
 - **网络层：** **Tor Fail-Closed Kill-Switch**（Tor 断开即阻断明网）、**Bucket Padding**、**Cover Traffic** 及防试探解密 DoS 限流。
 - **本地数据库：** SQLite 全库加密（**ChaCha20 / SQLite3MultipleCiphers**）+ `Argon2id` 密钥派生；Android 端绑定 Android KeyStore。
 - **应用更新（OTA）：** 双哈希校验（`SHA-256 + SHA3-512`）、抗量子混合签名（`Ed25519 + ML-DSA-65`）与防降级保护。
+
+---
+📥 **下载与安装 VOQ：** https://v33r1e.github.io/voq

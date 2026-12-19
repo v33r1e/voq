@@ -29,3 +29,6 @@ Precisa de um «BBS de bolso» totalmente separado? Crie sua própria rede secre
 4. Nunca publique sua `Network Key` em ecos públicos ou outros mensageiros.
 
 **Dica:** para isolamento máximo, crie um perfil dedicado à sua rede privada para nunca postar por engano em um eco público.
+
+---
+📥 **Baixar e instalar o VOQ:** https://v33r1e.github.io/voq

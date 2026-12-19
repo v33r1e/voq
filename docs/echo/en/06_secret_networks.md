@@ -30,3 +30,6 @@ Need a completely separate "pocket BBS"? Create your own secret network.
 4. Never post your `Network Key` in public echoes or third-party messengers.
 
 **Tip:** for maximum compartmentalization, create a dedicated profile for your private network so you never accidentally post to a public echo.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

@@ -25,3 +25,6 @@ La mayoría de los mensajeros obligan a elegir: comodidad con vigilancia/censura
 - **Double Ratchet + protección del grafo social:** NIP-59, temas ciegos, Tor Fail-Closed Kill-Switch, Padding y Cover Traffic.
 - **Voz a 1,2 kbps (Codec2) + modulador DSP** para llamadas incluso sobre Tor.
 - **Redes privadas aisladas (`Network Key`)** y conferencias BBS en una sola app (Desktop, Android, TUI).
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

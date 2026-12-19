@@ -25,3 +25,6 @@ Most messengers force a trade-off: convenience with surveillance/censorship, or 
 - **Double Ratchet + social graph protection:** NIP-59, blind topics, Tor Fail-Closed Kill-Switch, Padding, and Cover Traffic.
 - **1.2 kbps voice (Codec2) + DSP Scrambler** for calls even over Tor.
 - **Private isolated networks (`Network Key`)** and BBS echo conferences in one app (Desktop, Android, TUI).
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

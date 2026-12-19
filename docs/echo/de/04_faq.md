@@ -31,3 +31,6 @@ Ja. VOQ unterstützt Multi-Profile mit isolierten Datenbanken und eigenen Sicher
 
 ### Braucht man Krypto, Token oder Gebühren für Nachrichten?
 Nein. Null Gebühren, null Token, null Blockchain.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

@@ -25,3 +25,6 @@ Schreib kurz 3–5 Zeilen:
 - Kein Spam, Scam, Doxxing oder fragwürdige Werbung.
 - Respektiere die Anonymität anderer — fordere keine echten Daten.
 - Störer lassen sich lokal auf die **Blacklist** setzen (Button an der Nachricht) — ihre Beiträge verschwinden aus deinem Feed.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

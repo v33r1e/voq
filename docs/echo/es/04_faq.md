@@ -31,3 +31,6 @@ Mediante el actualizador OTA descentralizado sobre Nostr. Cada versión se verif
 
 ### ¿Se necesitan criptomonedas, tokens o pagos para enviar mensajes?
 No. Cero comisiones, cero tokens, cero blockchain.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

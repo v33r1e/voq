@@ -25,3 +25,6 @@ Write 3–5 short lines:
 - No spam, scams, doxxing, or shady promotions.
 - Respect others' anonymity — never demand real-world personal data.
 - You can add violators to your local **Blacklist** (button on any message) so their posts disappear from your feed.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

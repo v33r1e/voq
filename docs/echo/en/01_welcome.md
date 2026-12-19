@@ -33,3 +33,6 @@ pin: true
 - **VOQ.SUPPORT** — help with setup, relays, and bugs.
 
 Welcome on air. If you are reading this — the resistance is you.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

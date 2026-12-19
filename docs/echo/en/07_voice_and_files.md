@@ -26,3 +26,6 @@ VOQ lets you make voice calls and exchange files with no central servers and no 
   - videos undergo safe remuxing, PDF/Office files are sanitized, and executables are blocked in strict mode.
 
 **Recommendation:** for confidential files, use the **Paranoid** preset and verify your peer's key fingerprint before sending.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

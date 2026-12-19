@@ -33,3 +33,6 @@ pin: true
 - **VOQ.SUPPORT** — 安装、中继与问题反馈支持。
 
 欢迎上线。如果你正在阅读这段文字——你就是抵抗力量。
+
+---
+📥 **下载与安装 VOQ：** https://v33r1e.github.io/voq

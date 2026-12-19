@@ -33,3 +33,6 @@ pin: true
 - **VOQ.SUPPORT** — Hilfe bei Einrichtung, Relays und Fehlern.
 
 Willkommen im Äther. Wenn du das hier liest — bist du der Widerstand.
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

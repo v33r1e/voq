@@ -32,3 +32,6 @@ Via the built-in decentralized OTA updater over Nostr. Every release is verified
 
 ### Do I need crypto, tokens, or fees to send messages?
 No. Zero fees, zero tokens, zero blockchain.
+
+---
+📥 **Download & install VOQ:** https://v33r1e.github.io/voq

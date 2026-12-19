@@ -25,3 +25,6 @@ pin: true
 - **Double Ratchet + 社交图谱保护：** NIP-59、盲主题、Tor Fail-Closed Kill-Switch、数据包填充与掩护流量。
 - **1.2 kbps 语音（Codec2）+ DSP 变声器**，即使通过 Tor 也能清晰通话。
 - **专属隔离网络（`Network Key`）** 与 BBS 回音讨论区合二为一（Desktop、Android、TUI）。
+
+---
+📥 **下载与安装 VOQ：** https://v33r1e.github.io/voq

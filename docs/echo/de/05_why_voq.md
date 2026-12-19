@@ -25,3 +25,6 @@ Die meisten Messenger zwingen zur Wahl: Komfort mit Überwachung/Zensur oder Ano
 - **Double Ratchet + Schutz des sozialen Graphen:** NIP-59, blinde Topics, Tor Fail-Closed Kill-Switch, Padding und Cover Traffic.
 - **Sprache mit 1,2 kbit/s (Codec2) + DSP-Stimmenverzerrer** selbst über Tor.
 - **Eigene isolierte Netzwerke (`Network Key`)** und BBS-Echokonferenzen in einer App (Desktop, Android, TUI).
+
+---
+📥 **VOQ herunterladen & installieren:** https://v33r1e.github.io/voq

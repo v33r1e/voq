@@ -29,3 +29,6 @@ Ideales para chat privado y sala de voz cifrada dentro de la red actual.
 4. Nunca publiques tu `Network Key` en ecos públicos ni en otros mensajeros.
 
 **Consejo:** para máxima separación, crea un perfil dedicado a tu red privada y evita escribir por error en un eco público.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

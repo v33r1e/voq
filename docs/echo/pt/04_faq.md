@@ -31,3 +31,6 @@ Pelo atualizador OTA descentralizado sobre Nostr. Cada versão é verificada por
 
 ### Precisa de criptomoedas, tokens ou taxas para enviar mensagens?
 Não. Zero taxas, zero tokens, zero blockchain.
+
+---
+📥 **Baixar e instalar o VOQ:** https://v33r1e.github.io/voq

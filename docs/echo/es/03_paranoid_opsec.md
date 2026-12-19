@@ -30,3 +30,6 @@ Si tu modelo de amenazas es más exigente de lo habitual, activa la máxima prot
 - No reutilices apodos, fotos, avatares ni expresiones de tu vida real.
 - No abras adjuntos de desconocidos fuera de un entorno aislado, ni siquiera «un simple PDF».
 - No guardes tu `nsec` en la nube, notas del teléfono ni en «Mensajes guardados» de otros mensajeros.
+
+---
+📥 **Descargar e instalar VOQ:** https://v33r1e.github.io/voq

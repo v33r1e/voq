@@ -25,3 +25,6 @@ pin: true
 - **شبکه:** **Tor Fail-Closed Kill-Switch** (قطع Clearnet هنگام افت Tor)، **Bucket Padding**، **Cover Traffic** و محافظت در برابر DoS رمزگشایی.
 - **پایگاه‌داده محلی:** رمزنگاری کامل SQLite (**ChaCha20 / SQLite3MultipleCiphers**) با `Argon2id`؛ در اندروید متصل به Android KeyStore.
 - **به‌روزرسانی (OTA):** هش دوگانه (`SHA-256 + SHA3-512`)، امضای پساکوانتومی (`Ed25519 + ML-DSA-65`) و محافظت در برابر دانگرید.
+
+---
+📥 **دانلود و نصب VOQ:** https://v33r1e.github.io/voq
