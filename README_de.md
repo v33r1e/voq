@@ -197,7 +197,7 @@ Erfordert **Go 1.26+** (reines Go, kein CGO für HQC-128 / ML-KEM-768 erforderli
 **Außerhalb des Schutzbereichs / bekannte Grenzen:**
 - **Kompromittiertes Endgerät oder Betriebssystem**: Kontrolliert ein Angreifer Gerät, Tastatur oder Bildschirm, schützt Transportverschlüsselung keine aktive Sitzung.
 - **Globaler passiver Beobachter**: Ein Gegner, der Ein- und Ausgangsknoten von Tor gleichzeitig überwacht, kann weiterhin Zeitkorrelationen durchführen.
-- **Direktverbindung im `Normal`-Modus**: Relay-Verbindungen sind verschlüsselt und durch Cover Traffic über verteilte Relays geschützt; wie bei jeder direkten Internetverbindung ohne Tor oder VPN bleibt die IP-Adresse jedoch auf Netzwerkebene sichtbar. Für IP-Anonymität einfach in den `Secret`-Modus (Tor) wechseln.
+- **Direktverbindung im `Normal`-Modus**: Relay-Verbindungen sind verschlüsselt und durch Cover Traffic über verteilte Relays geschützt; wie bei jeder direkten Internetverbindung ohne Tor oder VPN bleibt die IP-Adresse jedoch auf Netzwerkebene sichtbar (allerdings nur für zufällig verteilte Relays, die einem Beobachter vorab nicht bekannt sind). Für IP-Anonymität einfach in den `Secret`-Modus (Tor) wechseln.
 - **Unverschlüsselte Desktop-Festplatte**: Ohne Master-Passwort auf dem Desktop liegt `db.key` lokal (`0600`) und SQLite-Schema/Zeitstempel bleiben unverschlüsselt. Vollfestplattenverschlüsselung und starkes Master-Passwort nutzen.
 
 ---

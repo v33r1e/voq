@@ -197,7 +197,7 @@ Requiere **Go 1.26+** (criptografía en Go puro, sin CGO para HQC-128 ni ML-KEM-
 **Fuera de alcance / límites conocidos:**
 - **Dispositivo o SO comprometido**: si un atacante controla tu equipo, teclado o pantalla, el cifrado de red no protege sesiones activas.
 - **Adversario pasivo global**: un actor que observe simultáneamente nodos de entrada y salida de Tor puede realizar correlación temporal.
-- **Conexión directa en modo `Normal`**: Las conexiones con los relés están cifradas y protegidas por Cover Traffic en relés distribuidos, pero como en cualquier conexión a internet sin Tor ni VPN, la dirección IP sigue siendo visible a nivel de red. Cuando necesites ocultar tu IP, cambia al modo `Secret` (Tor).
+- **Conexión directa en modo `Normal`**: Las conexiones con los relés están cifradas y protegidas por Cover Traffic en relés distribuidos, pero como en cualquier conexión a internet sin Tor ni VPN, la dirección IP sigue siendo visible a nivel de red (aunque solo para relés elegidos al azar y desconocidos de antemano para cualquier observador). Cuando necesites ocultar tu IP, cambia al modo `Secret` (Tor).
 - **Disco de escritorio sin cifrar**: sin contraseña maestra en escritorio, `db.key` se guarda localmente (`0600`) y el esquema/marcas de tiempo de SQLite permanecen sin cifrar en disco. Usa cifrado de disco completo y contraseña maestra.
 
 ---

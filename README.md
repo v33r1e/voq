@@ -197,7 +197,7 @@ Requires **Go 1.26+** (pure-Go cryptography, zero CGO required for HQC-128 / ML-
 **Out of scope / Known limits:**
 - **Compromised endpoint or OS**: If an attacker controls your device, keyboard, or screen, encryption cannot protect active sessions.
 - **Global passive adversary**: An adversary observing both Tor entry and exit relays simultaneously may still perform end-to-end timing correlation.
-- **Direct connections in `Normal` mode**: Relay connections are encrypted and protected by Cover Traffic across distributed relays, but as with any direct internet connection without Tor or a VPN, the connecting IP address remains visible at the network layer. Switch to `Secret` mode (Tor) whenever IP-level anonymity is needed.
+- **Direct connections in `Normal` mode**: Relay connections are encrypted and protected by Cover Traffic across distributed relays, but as with any direct internet connection without Tor or a VPN, the connecting IP address remains visible at the network layer (though only to randomly distributed relays whose selection is unknown to an observer in advance). Switch to `Secret` mode (Tor) whenever IP-level anonymity is needed.
 - **Unprotected desktop disk**: Without a master password on Desktop, `db.key` is stored locally (`0600`) and SQLite schema/timestamps remain unencrypted on disk. Use full-disk encryption and a strong master password.
 
 ---

@@ -197,7 +197,7 @@ Requer **Go 1.26+** (criptografia em Go puro, sem CGO para HQC-128 / ML-KEM-768)
 **Fora de escopo / limites conhecidos:**
 - **Dispositivo ou SO comprometido**: se um invasor controla seu dispositivo, teclado ou tela, a criptografia de transporte não protege sessões ativas.
 - **Adversário passivo global**: um observador que monitore nós de entrada e saída do Tor simultaneamente ainda pode realizar correlação temporal.
-- **Conexão direta no modo `Normal`**: As conexões com os relays são criptografadas e protegidas por Cover Traffic em relays distribuídos, mas, como em qualquer conexão comum à internet sem Tor ou VPN, o endereço IP permanece visível na camada de rede. Quando precisar ocultar seu IP, basta alternar para o modo `Secret` (Tor).
+- **Conexão direta no modo `Normal`**: As conexões com os relays são criptografadas e protegidas por Cover Traffic em relays distribuídos, mas, como em qualquer conexão comum à internet sem Tor ou VPN, o endereço IP permanece visível na camada de rede (mas apenas para relays aleatórios cuja escolha é desconhecida de antemão por qualquer observador). Quando precisar ocultar seu IP, basta alternar para o modo `Secret` (Tor).
 - **Disco de desktop sem criptografia**: sem senha mestra no desktop, `db.key` fica salvo localmente (`0600`) e o esquema/timestamps do SQLite permanecem abertos em disco. Utilize criptografia de disco completo e senha mestra forte.
 
 ---
