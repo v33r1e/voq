@@ -181,6 +181,8 @@ Requires **Go 1.26+** (pure-Go cryptography, zero CGO required for HQC-128 / ML-
 | 7 | [Voice Calls, Scrambler & Encrypted File Transfers](docs/echo/en/07_voice_and_files.md) |
 | 8 | [How to Meet Safely & MEET Echo Rules](docs/echo/en/08_meet_etiquette.md) |
 
+> **Want to help spread the word?** Ready-to-share posts, chat forwards, and press copy: [Press & Share Kit](docs/press/PRESS_RELEASE.md).
+
 ---
 
 ## Cryptography & Threat Model

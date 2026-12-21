@@ -181,6 +181,8 @@ Erfordert **Go 1.26+** (reines Go, kein CGO für HQC-128 / ML-KEM-768 erforderli
 | 7 | [Sprachanrufe, Stimmenverzerrer & sicherer Dateitransfer](docs/echo/de/07_voice_and_files.md) |
 | 8 | [Sicher kennenlernen & Regeln für das MEET-Echo](docs/echo/de/08_meet_etiquette.md) |
 
+> **Du möchtest helfen, VOQ zu verbreiten?** Fertige Beiträge, Chat-Texte und Pressemitteilung: [Presse- & Share-Kit](docs/press/PRESS_RELEASE_de.md).
+
 ---
 
 ## Kryptografie & Bedrohungsmodell

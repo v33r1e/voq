@@ -181,6 +181,8 @@ Requer **Go 1.26+** (criptografia em Go puro, sem CGO para HQC-128 / ML-KEM-768)
 | 7 | [Chamadas de voz, modulador e transferência segura de arquivos](docs/echo/pt/07_voice_and_files.md) |
 | 8 | [Como fazer contatos com segurança e regras do eco MEET](docs/echo/pt/08_meet_etiquette.md) |
 
+> **Quer ajudar a divulgar o VOQ?** Posts prontos, mensagens para grupos e press release: [Kit de imprensa e divulgação](docs/press/PRESS_RELEASE_pt.md).
+
 ---
 
 ## Criptografia e modelo de ameaças

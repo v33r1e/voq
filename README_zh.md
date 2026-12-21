@@ -181,6 +181,8 @@ VOQ 原生支持 **macOS (Apple Silicon)**、**Linux (amd64 / arm64)**、**Windo
 | 7 | [加密语音通话、变声器与安全文件传输](docs/echo/zh/07_voice_and_files.md) |
 | 8 | [如何安全交友与 MEET 分区规则](docs/echo/zh/08_meet_etiquette.md) |
 
+> **想帮助推广 VOQ？** 现成短帖、群聊转发与新闻稿见：[媒体资料包与推广文案](docs/press/PRESS_RELEASE_zh.md)。
+
 ---
 
 ## 密码学与威胁模型
