@@ -76,18 +76,18 @@ VOQ kombiniert einen dreifach-hybriden Post-Quanten-Schlüsselaustausch (`secp25
 
 ## Vergleich
 
-| Funktion | VOQ | Signal | Session | SimpleX Chat | Telegram |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Standardmäßig E2E (Chats & Gruppen)** | Ja | Ja | Ja | Ja | Nein (nur 1:1 Secret Chats) |
-| **Post-Quanten-Kryptografie (PQC)** | Dreifach-Hybrid (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | Nein | Nein | Nein |
-| **Forward Secrecy & PCS (1:1)** | Double Ratchet | Double Ratchet | Nein | Double Ratchet | Nur Secret Chats |
-| **Keine Telefonnummer / Kein KYC** | Ja (`nsec`-Schlüssel) | Nein | Ja | Ja | Nein |
-| **Keine zentralen Server** | Ja (Nostr-Relays) | Nein | Oxen-Nodes | Queue-Server | Nein |
-| **Tor Fail-Closed Modus** | Integriert (`Secret`) | Nein | Integriertes Onion | Externes Orbot/Tor | Nein |
-| **Padding + Cover Traffic** | Beides | Nur Padding | Nein | Feste Blöcke | Nein |
-| **Keine FCM / APNs Push-Leaks** | Ja | Nein | Optional | Ja | Nein |
-| **1,2-kbps-Voice + Scrambler** | Ja | Nein | Nein | Nein | Nein |
-| **PQC-signierte OTA-Updates** | `Ed25519` + `ML-DSA-65` | Store / OS | Store / OS | Store / OS | Store / OS |
+| Funktion | VOQ | Signal | Session | SimpleX Chat | Matrix (Element / FluffyChat) | Telegram |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Standardmäßig E2E (Chats & Gruppen)** | Ja | Ja | Ja | Ja | Teilweise (je nach Raum) | Nein (nur 1:1 Secret Chats) |
+| **Post-Quanten-Kryptografie (PQC)** | Dreifach-Hybrid (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | Nein | Nein | Nein | Nein |
+| **Forward Secrecy & PCS (1:1)** | Double Ratchet | Double Ratchet | Nein | Double Ratchet | Olm / Megolm (eingeschränktes PCS) | Nur Secret Chats |
+| **Keine Telefonnummer / Kein KYC** | Ja (`nsec`-Schlüssel) | Nein | Ja | Ja | Ja (Homeserver-Konto) | Nein |
+| **Keine zentralen Server** | Ja (Nostr-Relays) | Nein | Oxen-Nodes | Queue-Server | Föderierte Homeserver | Nein |
+| **Tor Fail-Closed Modus** | Integriert (`Secret`) | Nein | Integriertes Onion | Externes Orbot/Tor | Nein | Nein |
+| **Padding + Cover Traffic** | Beides | Nur Padding | Nein | Feste Blöcke | Nein | Nein |
+| **Keine FCM / APNs Push-Leaks** | Ja | Nein | Optional | Ja | Client-abhängig | Nein |
+| **1,2-kbps-Voice + Scrambler** | Ja | Nein | Nein | Nein | Nein | Nein |
+| **PQC-signierte OTA-Updates** | `Ed25519` + `ML-DSA-65` | Store / OS | Store / OS | Store / OS | Store / OS | Store / OS |
 
 ---
 

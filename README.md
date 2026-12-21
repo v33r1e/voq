@@ -76,18 +76,18 @@ VOQ combines a three-layer post-quantum key exchange (`secp256k1 + ML-KEM-768 + 
 
 ## How VOQ Compares
 
-| Capability | VOQ | Signal | Session | SimpleX Chat | Telegram |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **E2E by default (DMs & groups)** | Yes | Yes | Yes | Yes | No (1:1 Secret Chats only) |
-| **Post-Quantum Cryptography** | Triple-Hybrid (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | No | No | No |
-| **Forward Secrecy & PCS (1:1)** | Double Ratchet | Double Ratchet | No | Double Ratchet | Secret Chats only |
-| **No Phone Number / No KYC** | Yes (`nsec` key) | No | Yes | Yes | No |
-| **No Central Servers** | Yes (Nostr relays) | No | Oxen nodes | Queue servers | No |
-| **Tor Fail-Closed Mode** | Built-in (`Secret` mode) | No | Built-in onion | External Orbot/Tor | No |
-| **Padding + Cover Traffic** | Both | Padding only | No | Fixed blocks | No |
-| **No FCM / APNs Push Leaks** | Yes | No | Optional | Yes | No |
-| **1.2 kbps Voice + Scrambler** | Yes | No | No | No | No |
-| **PQC-Signed OTA Updates** | `Ed25519` + `ML-DSA-65` | Store / OS | Store / OS | Store / OS | Store / OS |
+| Capability | VOQ | Signal | Session | SimpleX Chat | Matrix (Element / FluffyChat) | Telegram |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **E2E by default (DMs & groups)** | Yes | Yes | Yes | Yes | Partial (per-room) | No (1:1 Secret Chats only) |
+| **Post-Quantum Cryptography** | Triple-Hybrid (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | No | No | No | No |
+| **Forward Secrecy & PCS (1:1)** | Double Ratchet | Double Ratchet | No | Double Ratchet | Olm / Megolm (limited PCS) | Secret Chats only |
+| **No Phone Number / No KYC** | Yes (`nsec` key) | No | Yes | Yes | Yes (homeserver account) | No |
+| **No Central Servers** | Yes (Nostr relays) | No | Oxen nodes | Queue servers | Federated homeservers | No |
+| **Tor Fail-Closed Mode** | Built-in (`Secret` mode) | No | Built-in onion | External Orbot/Tor | No | No |
+| **Padding + Cover Traffic** | Both | Padding only | No | Fixed blocks | No | No |
+| **No FCM / APNs Push Leaks** | Yes | No | Optional | Yes | Client-dependent | No |
+| **1.2 kbps Voice + Scrambler** | Yes | No | No | No | No | No |
+| **PQC-Signed OTA Updates** | `Ed25519` + `ML-DSA-65` | Store / OS | Store / OS | Store / OS | Store / OS | Store / OS |
 
 ---
 

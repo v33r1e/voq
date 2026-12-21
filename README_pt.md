@@ -76,18 +76,18 @@ O VOQ combina troca de chaves pós-quântica híbrida tripla (`secp256k1 + ML-KE
 
 ## Comparativo
 
-| Recurso | VOQ | Signal | Session | SimpleX Chat | Telegram |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **E2E por padrão (chats e grupos)** | Sim | Sim | Sim | Sim | Não (apenas Secret Chats 1:1) |
-| **Criptografia pós-quântica (PQC)** | Híbrido triplo (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | Não | Não | Não |
-| **Forward Secrecy e PCS (1:1)** | Double Ratchet | Double Ratchet | Não | Double Ratchet | Apenas Secret Chats |
-| **Sem telefone / Sem KYC** | Sim (chave `nsec`) | Não | Sim | Sim | Não |
-| **Sem servidores centrais** | Sim (relays Nostr) | Não | Nós Oxen | Servidores de fila | Não |
-| **Modo Tor Fail-Closed** | Integrado (`Secret`) | Não | Onion integrado | Orbot/Tor externo | Não |
-| **Padding + Cover Traffic** | Ambos | Apenas Padding | Não | Blocos fixos | Não |
-| **Sem vazamentos FCM / APNs** | Sim | Não | Opcional | Sim | Não |
-| **Voz 1,2 kbps + Scrambler** | Sim | Não | Não | Não | Não |
-| **Atualizações OTA com PQC** | `Ed25519` + `ML-DSA-65` | Loja / SO | Loja / SO | Loja / SO | Loja / SO |
+| Recurso | VOQ | Signal | Session | SimpleX Chat | Matrix (Element / FluffyChat) | Telegram |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **E2E por padrão (chats e grupos)** | Sim | Sim | Sim | Sim | Parcial (por sala) | Não (apenas Secret Chats 1:1) |
+| **Criptografia pós-quântica (PQC)** | Híbrido triplo (`ML-KEM-768` + `HQC-128`) | `PQXDH` + `SPQR` | Não | Não | Não | Não |
+| **Forward Secrecy e PCS (1:1)** | Double Ratchet | Double Ratchet | Não | Double Ratchet | Olm / Megolm (PCS limitado) | Apenas Secret Chats |
+| **Sem telefone / Sem KYC** | Sim (chave `nsec`) | Não | Sim | Sim | Sim (conta em homeserver) | Não |
+| **Sem servidores centrais** | Sim (relays Nostr) | Não | Nós Oxen | Servidores de fila | Homeservers federados | Não |
+| **Modo Tor Fail-Closed** | Integrado (`Secret`) | Não | Onion integrado | Orbot/Tor externo | Não | Não |
+| **Padding + Cover Traffic** | Ambos | Apenas Padding | Não | Blocos fixos | Não | Não |
+| **Sem vazamentos FCM / APNs** | Sim | Não | Opcional | Sim | Depende do cliente | Não |
+| **Voz 1,2 kbps + Scrambler** | Sim | Não | Não | Não | Não | Não |
+| **Atualizações OTA com PQC** | `Ed25519` + `ML-DSA-65` | Loja / SO | Loja / SO | Loja / SO | Loja / SO | Loja / SO |
 
 ---
 
