@@ -19,6 +19,7 @@
     <a href="#横向对比">对比</a> ·
     <a href="#核心功能">功能</a> ·
     <a href="#快速开始与安装">安装</a> ·
+    <a href="#用户文档">文档</a> ·
     <a href="#密码学与威胁模型">安全</a> ·
     <a href="#许可证">许可证</a>
   </p>
@@ -164,6 +165,21 @@ VOQ 原生支持 **macOS (Apple Silicon)**、**Linux (amd64 / arm64)**、**Windo
 - 重新安装或卸载默认保留现有用户数据，除非用户明确确认删除。
 
 </details>
+
+---
+
+## 用户文档
+
+| # | 指南 |
+| :-: | :--- |
+| 1 | [欢迎来到 VOQ：功能、分区与入门指南](docs/echo/zh/01_welcome.md) |
+| 2 | [VOQ 安全架构：我们在哪里、如何加密保护你的数据](docs/echo/zh/02_security.md) |
+| 3 | [偏执模式与 OPSEC 指南：该开启什么、该如何操作](docs/echo/zh/03_paranoid_opsec.md) |
+| 4 | [FAQ：关于 VOQ 的常见问题解答](docs/echo/zh/04_faq.md) |
+| 5 | [为什么 VOQ 优于其他即时通讯工具](docs/echo/zh/05_why_voq.md) |
+| 6 | [秘密群组与隔离网络（Network Key）指南](docs/echo/zh/06_secret_networks.md) |
+| 7 | [加密语音通话、变声器与安全文件传输](docs/echo/zh/07_voice_and_files.md) |
+| 8 | [如何安全交友与 MEET 分区规则](docs/echo/zh/08_meet_etiquette.md) |
 
 ---
 

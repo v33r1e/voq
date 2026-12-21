@@ -168,6 +168,21 @@ VOQ به‌صورت بومی روی **macOS (Apple Silicon)**، **Linux (amd64 /
 
 ---
 
+## مستندات کاربری
+
+| # | راهنما |
+| :-: | :--- |
+| 1 | [به VOQ خوش آمدید: راهنمای شروع، بخش‌ها و توصیه‌ها](docs/echo/fa/01_welcome.md) |
+| 2 | [امنیت VOQ: کجا، چه چیزهایی و چگونه رمزنگاری می‌شوند](docs/echo/fa/02_security.md) |
+| 3 | [حالت سخت‌گیرانه و OPSEC: چه چیزهایی فعال کنید و چه کار کنید](docs/echo/fa/03_paranoid_opsec.md) |
+| 4 | [پرسش‌های متداول (FAQ) درباره VOQ](docs/echo/fa/04_faq.md) |
+| 5 | [چرا VOQ از سایر پیام‌رسان‌ها بهتر است](docs/echo/fa/05_why_voq.md) |
+| 6 | [گروه‌های مخفی و شبکه‌های ایزوله (Network Key)](docs/echo/fa/06_secret_networks.md) |
+| 7 | [تماس صوتی، تغییر صدا و انتقال امن فایل‌ها](docs/echo/fa/07_voice_and_files.md) |
+| 8 | [آشنایی امن و قوانین تالار MEET](docs/echo/fa/08_meet_etiquette.md) |
+
+---
+
 ## رمزنگاری و مدل تهدید
 
 <details>

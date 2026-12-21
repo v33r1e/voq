@@ -19,6 +19,7 @@
     <a href="#vergleich">Vergleich</a> ·
     <a href="#kernfunktionen">Funktionen</a> ·
     <a href="#schnellstart--installation">Installation</a> ·
+    <a href="#benutzerdokumentation">Dokumentation</a> ·
     <a href="#kryptografie--bedrohungsmodell">Sicherheit</a> ·
     <a href="#lizenz">Lizenz</a>
   </p>
@@ -164,6 +165,21 @@ Erfordert **Go 1.26+** (reines Go, kein CGO für HQC-128 / ML-KEM-768 erforderli
 - Neuinstallation oder Deinstallation behält Benutzerdaten standardmäßig bei, sofern das Löschen nicht ausdrücklich bestätigt wird.
 
 </details>
+
+---
+
+## Benutzerdokumentation
+
+| # | Anleitung |
+| :-: | :--- |
+| 1 | [Willkommen bei VOQ: Was, wo und wie](docs/echo/de/01_welcome.md) |
+| 2 | [VOQ-Sicherheit: Wo, was und wie wir verschlüsseln](docs/echo/de/02_security.md) |
+| 3 | [Paranoid-Modus & OPSEC: Was aktivieren und was beachten](docs/echo/de/03_paranoid_opsec.md) |
+| 4 | [FAQ: Häufige Fragen zu VOQ](docs/echo/de/04_faq.md) |
+| 5 | [Warum VOQ besser ist als andere Messenger](docs/echo/de/05_why_voq.md) |
+| 6 | [Geheime Gruppen & isolierte Netzwerke (Network Key)](docs/echo/de/06_secret_networks.md) |
+| 7 | [Sprachanrufe, Stimmenverzerrer & sicherer Dateitransfer](docs/echo/de/07_voice_and_files.md) |
+| 8 | [Sicher kennenlernen & Regeln für das MEET-Echo](docs/echo/de/08_meet_etiquette.md) |
 
 ---
 

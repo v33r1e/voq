@@ -19,6 +19,7 @@
     <a href="#comparativa">Comparativa</a> ·
     <a href="#capacidades-principales">Capacidades</a> ·
     <a href="#inicio-rápido-e-instalación">Instalación</a> ·
+    <a href="#documentación-de-usuario">Documentación</a> ·
     <a href="#criptografía-y-modelo-de-amenazas">Seguridad</a> ·
     <a href="#licencia">Licencia</a>
   </p>
@@ -164,6 +165,21 @@ Requiere **Go 1.26+** (criptografía en Go puro, sin CGO para HQC-128 ni ML-KEM-
 - Reinstalar o desinstalar conserva los datos existentes por defecto salvo confirmación explícita de borrado.
 
 </details>
+
+---
+
+## Documentación de usuario
+
+| # | Guía |
+| :-: | :--- |
+| 1 | [Bienvenido a VOQ: qué, dónde y cómo](docs/echo/es/01_welcome.md) |
+| 2 | [Seguridad de VOQ: dónde, qué y cómo ciframos](docs/echo/es/02_security.md) |
+| 3 | [Modo paranoico y OPSEC: qué activar y qué hacer](docs/echo/es/03_paranoid_opsec.md) |
+| 4 | [FAQ: preguntas frecuentes sobre VOQ](docs/echo/es/04_faq.md) |
+| 5 | [Por qué VOQ supera a otros mensajeros](docs/echo/es/05_why_voq.md) |
+| 6 | [Grupos secretos y redes aisladas (Network Key)](docs/echo/es/06_secret_networks.md) |
+| 7 | [Llamadas de voz, modulador y transferencia cifrada de archivos](docs/echo/es/07_voice_and_files.md) |
+| 8 | [Cómo conocerse con seguridad y reglas del eco MEET](docs/echo/es/08_meet_etiquette.md) |
 
 ---
 

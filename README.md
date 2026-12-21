@@ -19,6 +19,7 @@
     <a href="#how-voq-compares">Compare</a> ·
     <a href="#core-capabilities">Capabilities</a> ·
     <a href="#quick-start--installation">Install</a> ·
+    <a href="#user-documentation">Docs</a> ·
     <a href="#cryptography--threat-model">Security</a> ·
     <a href="#license">License</a>
   </p>
@@ -164,6 +165,21 @@ Requires **Go 1.26+** (pure-Go cryptography, zero CGO required for HQC-128 / ML-
 - Reinstalling or uninstalling preserves existing user data by default unless deletion is explicitly confirmed.
 
 </details>
+
+---
+
+## User Documentation
+
+| # | Guide |
+| :-: | :--- |
+| 1 | [Welcome to VOQ: what, where, and how](docs/echo/en/01_welcome.md) |
+| 2 | [VOQ Security: where, what, and how we encrypt](docs/echo/en/02_security.md) |
+| 3 | [Paranoid Mode & OPSEC: what to enable and what to do](docs/echo/en/03_paranoid_opsec.md) |
+| 4 | [FAQ: frequently asked questions about VOQ](docs/echo/en/04_faq.md) |
+| 5 | [Why VOQ beats other messengers](docs/echo/en/05_why_voq.md) |
+| 6 | [Secret Groups & Isolated Networks (Network Key)](docs/echo/en/06_secret_networks.md) |
+| 7 | [Voice Calls, Scrambler & Encrypted File Transfers](docs/echo/en/07_voice_and_files.md) |
+| 8 | [How to Meet Safely & MEET Echo Rules](docs/echo/en/08_meet_etiquette.md) |
 
 ---
 
