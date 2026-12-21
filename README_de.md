@@ -3,6 +3,7 @@
   <h1>VOQ — Voice Over Quantum</h1>
   <p><strong>Serverloser, post-quantenverschlüsselter Messenger, Low-Bitrate-Voice-Client und BBS auf Basis von Nostr.</strong></p>
   <p>Keine zentralen Server. Keine Telefonnummern. Keine Push-Gateways von Google oder Apple.</p>
+  <p><strong>Website &amp; Downloads: <a href="https://v33r1e.github.io/voq/">v33r1e.github.io/voq</a></strong></p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_ru.md">Русский</a> ·

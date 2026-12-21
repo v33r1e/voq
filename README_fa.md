@@ -3,6 +3,7 @@
   <h1>VOQ — Voice Over Quantum</h1>
   <p dir="rtl"><strong>پیام‌رسان غیرمتمرکز با رمزنگاری پساکوانتومی، تماس صوتی کم‌مصرف و سیستم BBS بر بستر Nostr.</strong></p>
   <p dir="rtl">بدون سرور مرکزی. بدون شماره تلفن. بدون سرویس اعلان Google و Apple.</p>
+  <p dir="rtl"><strong>وب‌سایت و دانلود: <a href="https://v33r1e.github.io/voq/" dir="ltr">v33r1e.github.io/voq</a></strong></p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_ru.md">Русский</a> ·

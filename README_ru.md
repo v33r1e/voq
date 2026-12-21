@@ -3,6 +3,7 @@
   <h1>VOQ — Voice Over Quantum</h1>
   <p><strong>Бессерверный постквантовый мессенджер, низкобитрейтный голосовой клиент и BBS поверх Nostr.</strong></p>
   <p>Без центральных серверов. Без номеров телефона. Без push-шлюзов Google и Apple.</p>
+  <p><strong>Сайт и загрузки: <a href="https://v33r1e.github.io/voq/">v33r1e.github.io/voq</a></strong></p>
   <p>
     <a href="README.md">English</a> ·
     <strong>Русский</strong> ·

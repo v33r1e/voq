@@ -3,6 +3,7 @@
   <h1>VOQ — Voice Over Quantum</h1>
   <p><strong>基于 Nostr 的无服务器后量子加密即时通讯、超低码率语音客户端与 BBS。</strong></p>
   <p>无中心服务器。无手机号绑定。无 Google/Apple 推送网关。</p>
+  <p><strong>官网与下载：<a href="https://v33r1e.github.io/voq/">v33r1e.github.io/voq</a></strong></p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_ru.md">Русский</a> ·
