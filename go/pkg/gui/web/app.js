@@ -8564,16 +8564,29 @@ document.addEventListener("keydown", (e) => {
       let selStart = 0;
       let selEnd = 0;
       let hasValue = false;
+      let canSelectRange = false;
 
       if (isCE) {
         const sel = window.getSelection();
         selectedText = sel ? sel.toString() : "";
         hasValue = (inputTarget.textContent || "").length > 0;
       } else {
-        selStart = inputTarget.selectionStart ?? inputTarget.value.length;
-        selEnd = inputTarget.selectionEnd ?? inputTarget.value.length;
-        selectedText = inputTarget.value.substring(selStart, selEnd);
-        hasValue = inputTarget.value.length > 0;
+        const val = inputTarget.value || "";
+        hasValue = val.length > 0;
+        try {
+          if (typeof inputTarget.selectionStart === "number" && typeof inputTarget.selectionEnd === "number") {
+            canSelectRange = true;
+            selStart = inputTarget.selectionStart;
+            selEnd = inputTarget.selectionEnd;
+            selectedText = val.substring(selStart, selEnd);
+          } else {
+            selStart = val.length;
+            selEnd = val.length;
+          }
+        } catch (_) {
+          selStart = val.length;
+          selEnd = val.length;
+        }
       }
 
       const hasSelection = selectedText.length > 0;
@@ -8584,11 +8597,13 @@ document.addEventListener("keydown", (e) => {
           if (isCE) {
             document.execCommand("delete");
             inputTarget.dispatchEvent(new Event("input", { bubbles: true }));
-          } else {
+          } else if (canSelectRange) {
             const before = inputTarget.value.substring(0, selStart);
             const after = inputTarget.value.substring(selEnd);
             inputTarget.value = before + after;
-            inputTarget.selectionStart = inputTarget.selectionEnd = selStart;
+            try {
+              inputTarget.selectionStart = inputTarget.selectionEnd = selStart;
+            } catch (_) {}
             inputTarget.dispatchEvent(new Event("input", { bubbles: true }));
             if (inputTarget === el.chatInputText) {
               adjustChatInputHeight();
@@ -8605,21 +8620,27 @@ document.addEventListener("keydown", (e) => {
 
       if (isEditable) {
         addItem(menu, ctxTr("ctx_paste", "Paste"), false, async () => {
-          if (document.activeElement !== inputTarget && typeof inputTarget.focus === "function") {
-            inputTarget.focus();
-          }
-          if (!isCE) {
-            inputTarget.selectionStart = selStart;
-            inputTarget.selectionEnd = selEnd;
-          }
-          const scope = getComposerPasteScope(inputTarget);
-          if (scope && window.voqEnhancements && typeof window.voqEnhancements.tryPasteImageForScope === "function") {
-            const pastedImg = await window.voqEnhancements.tryPasteImageForScope(scope);
-            if (pastedImg) return;
-          }
-          const res = await callGo("goClipboardGet");
-          if (res && res.text) {
-            insertPastedText(inputTarget, res.text);
+          try {
+            if (document.activeElement !== inputTarget && typeof inputTarget.focus === "function") {
+              inputTarget.focus();
+            }
+            if (!isCE && canSelectRange) {
+              try {
+                inputTarget.selectionStart = selStart;
+                inputTarget.selectionEnd = selEnd;
+              } catch (_) {}
+            }
+            const scope = getComposerPasteScope(inputTarget);
+            if (scope && window.voqEnhancements && typeof window.voqEnhancements.tryPasteImageForScope === "function") {
+              const pastedImg = await window.voqEnhancements.tryPasteImageForScope(scope);
+              if (pastedImg) return;
+            }
+            const res = await callGo("goClipboardGet");
+            if (res && res.text) {
+              insertPastedText(inputTarget, res.text);
+            }
+          } catch (err) {
+            console.warn("Context menu paste failed:", err);
           }
         });
       }
