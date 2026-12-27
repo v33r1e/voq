@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>voq</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.nostr.golded</string>
+    <key>CFBundleName</key>
+    <string>VOQ</string>
+    <key>CFBundleDisplayName</key>
+    <string>VOQ</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>voq</string>
+    <key>NSCameraUsageDescription</key>
+    <string>VOQ uses the camera for E2E encrypted ASCII video calls.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>VOQ uses the microphone for E2E encrypted voice calls.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>org.nostr.golded.voq</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>voq</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

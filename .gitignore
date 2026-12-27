@@ -1,0 +1,41 @@
+# Local secrets, keys & runtime user data
+*.key
+*.keystore
+*.jks
+db.key
+networks/
+networks.json
+profiles.json
+last_session.json
+privacy_mode.json
+
+# SQLite databases & logs
+*.db
+*.db-*
+*.log
+
+# Build outputs & binaries
+bin/
+go/bin/
+build/
+dist/
+*.exe
+*.bin
+*.apk
+*.apk.idsig
+*.aar
+*.test
+*.syso
+/voq
+/voq_*
+/voq-installer-*.sh
+/VOQ-Setup-*.exe
+android/build/
+android/.gradle/
+android/app/build/
+android/app/libs/mobile.aar
+android/local.properties
+
+# OS & Editor temporary files
+.DS_Store
+Thumbs.db

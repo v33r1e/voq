@@ -1,0 +1,266 @@
+package updater
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"crypto/sha3"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestChunkCreationAndEventParsing(t *testing.T) {
+	data := []byte("Hello Nostr GoldED chunked world! This payload will be sliced into multiple pieces.")
+	h256 := sha256.Sum256(data)
+	artSHA := hex.EncodeToString(h256[:])
+
+	chunks, err := CreateChunksFromBytes(data, 16, artSHA)
+	if err != nil {
+		t.Fatalf("CreateChunksFromBytes failed: %v", err)
+	}
+
+	if len(chunks) < 2 {
+		t.Fatalf("expected multiple chunks, got %d", len(chunks))
+	}
+
+	for _, c := range chunks {
+		kind, content, tags, err := ChunkToNostrEvent(c)
+		if err != nil {
+			t.Fatalf("ChunkToNostrEvent failed for chunk %d: %v", c.ChunkIndex, err)
+		}
+		if kind != ChunkNostrKind {
+			t.Fatalf("expected kind %d, got %d", ChunkNostrKind, kind)
+		}
+		if len(tags) < 4 {
+			t.Fatalf("expected at least 4 tags, got %d", len(tags))
+		}
+
+		parsed, err := ParseChunkFromNostrEvent(content)
+		if err != nil {
+			t.Fatalf("ParseChunkFromNostrEvent failed: %v", err)
+		}
+		if parsed.ChunkIndex != c.ChunkIndex || parsed.ChunkSHA256 != c.ChunkSHA256 {
+			t.Fatalf("parsed chunk mismatch: expected %d/%s, got %d/%s", c.ChunkIndex, c.ChunkSHA256, parsed.ChunkIndex, parsed.ChunkSHA256)
+		}
+	}
+}
+
+func TestDownloadArtifactViaNostrChunks(t *testing.T) {
+	testDir := t.TempDir()
+	destFile := filepath.Join(testDir, "test_binary")
+
+	data := make([]byte, 100*1024) // 100 KB test payload
+	for i := range data {
+		data[i] = byte((i * 7) % 256)
+	}
+
+	h256 := sha256.Sum256(data)
+	h512 := sha3.Sum512(data)
+	sha256Hex := hex.EncodeToString(h256[:])
+	sha512Hex := hex.EncodeToString(h512[:])
+
+	chunks, err := CreateChunksFromBytes(data, 32*1024, sha256Hex)
+	if err != nil {
+		t.Fatalf("CreateChunksFromBytes failed: %v", err)
+	}
+
+	art := &ArtifactDescriptor{
+		Platform:        "darwin-arm64",
+		FileName:        "test_binary",
+		Size:            int64(len(data)),
+		SHA256:          sha256Hex,
+		SHA3_512:        sha512Hex,
+		NostrChunkCount: len(chunks),
+		NostrChunkSize:  32 * 1024,
+	}
+
+	chunkFetcher := func(idx int) (*ChunkPayload, error) {
+		if idx < 0 || idx >= len(chunks) {
+			return nil, fmt.Errorf("chunk index out of bounds: %d", idx)
+		}
+		return chunks[idx], nil
+	}
+
+	var progressReports int
+	onProgress := func(done, total int64) {
+		progressReports++
+	}
+
+	ctx := context.Background()
+	err = DownloadArtifactToFile(ctx, art, destFile, chunkFetcher, onProgress)
+	if err != nil {
+		t.Fatalf("DownloadArtifactToFile failed: %v", err)
+	}
+
+	if progressReports == 0 {
+		t.Fatal("expected progress reports during chunk download")
+	}
+
+	downloadedBytes, err := os.ReadFile(destFile)
+	if err != nil {
+		t.Fatalf("failed to read downloaded file: %v", err)
+	}
+
+	if !bytes.Equal(downloadedBytes, data) {
+		t.Fatal("downloaded bytes do not match original payload")
+	}
+
+	// Tampered chunk test: modify chunk 0 hash and verify it fails
+	corruptedChunks := make([]*ChunkPayload, len(chunks))
+	copy(corruptedChunks, chunks)
+	corruptedChunks[0] = &ChunkPayload{
+		ArtifactSHA256: chunks[0].ArtifactSHA256,
+		ChunkIndex:     chunks[0].ChunkIndex,
+		TotalChunks:    chunks[0].TotalChunks,
+		ChunkSHA256:    "badhash000000000000000000000000000000000000000000000000000000000",
+		DataB64:        chunks[0].DataB64,
+	}
+
+	badDest := filepath.Join(testDir, "bad_binary")
+	err = DownloadArtifactToFile(ctx, art, badDest, func(idx int) (*ChunkPayload, error) {
+		return corruptedChunks[idx], nil
+	}, nil)
+
+	if err == nil {
+		t.Fatal("expected error on tampered chunk hash, got nil")
+	}
+}
+
+func TestDownloadArtifactViaHTTPMirrorWithFallback(t *testing.T) {
+	testDir := t.TempDir()
+	destFile := filepath.Join(testDir, "http_binary")
+
+	data := []byte("HTTP mirror streaming download test payload with dual hash verification!")
+	h256 := sha256.Sum256(data)
+	h512 := sha3.Sum512(data)
+	sha256Hex := hex.EncodeToString(h256[:])
+	sha512Hex := hex.EncodeToString(h512[:])
+
+	// Mock HTTP server
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+
+	art := &ArtifactDescriptor{
+		Platform: "linux-amd64",
+		FileName: "http_binary",
+		Size:     int64(len(data)),
+		SHA256:   sha256Hex,
+		SHA3_512: sha512Hex,
+		URLs:     []string{"http://bad-mirror-url.invalid/notfound", server.URL},
+	}
+
+	ctx := context.Background()
+	err := DownloadArtifactToFile(ctx, art, destFile, nil, nil)
+	if err != nil {
+		t.Fatalf("DownloadArtifactToFile via HTTP mirror failed: %v", err)
+	}
+
+	downloaded, err := os.ReadFile(destFile)
+	if err != nil {
+		t.Fatalf("failed to read destFile: %v", err)
+	}
+	if !bytes.Equal(downloaded, data) {
+		t.Fatal("downloaded bytes mismatch")
+	}
+}
+
+func TestDownloadArtifactGzipCompressed(t *testing.T) {
+	testDir := t.TempDir()
+	destFile := filepath.Join(testDir, "gzip_binary")
+
+	raw := []byte("Repeated uncompressed data string that compresses well! " +
+		"Repeated uncompressed data string that compresses well! " +
+		"Repeated uncompressed data string that compresses well!")
+
+	h256 := sha256.Sum256(raw)
+	h512 := sha3.Sum512(raw)
+
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write(raw)
+	_ = gw.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(gzBuf.Bytes())
+	}))
+	defer server.Close()
+
+	art := &ArtifactDescriptor{
+		Platform:       "windows-amd64",
+		FileName:       "gzip_binary",
+		Size:           int64(len(raw)),
+		SHA256:         hex.EncodeToString(h256[:]),
+		SHA3_512:       hex.EncodeToString(h512[:]),
+		GzipCompressed: true,
+		CompressedSize: int64(gzBuf.Len()),
+		URLs:           []string{server.URL},
+	}
+
+	ctx := context.Background()
+	err := DownloadArtifactToFile(ctx, art, destFile, nil, nil)
+	if err != nil {
+		t.Fatalf("failed to download gzip compressed artifact: %v", err)
+	}
+
+	downloaded, _ := os.ReadFile(destFile)
+	if !bytes.Equal(downloaded, raw) {
+		t.Fatal("uncompressed downloaded data does not match original")
+	}
+}
+
+func TestDownloadArtifactSkipsBlossomWhenURLsEmptyAndChunksPresent(t *testing.T) {
+	httpCalls := 0
+	blossomSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalls++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer blossomSrv.Close()
+
+	origMirrors := DefaultBlossomMirrors
+	DefaultBlossomMirrors = []string{blossomSrv.URL}
+	defer func() { DefaultBlossomMirrors = origMirrors }()
+
+	data := []byte("nostr-first-chunk-payload-without-blossom-urls")
+	h256 := sha256.Sum256(data)
+	h512 := sha3.Sum512(data)
+	sha256Hex := hex.EncodeToString(h256[:])
+	sha512Hex := hex.EncodeToString(h512[:])
+
+	chunks, err := CreateChunksFromBytes(data, 16, sha256Hex)
+	if err != nil {
+		t.Fatalf("CreateChunksFromBytes failed: %v", err)
+	}
+
+	art := &ArtifactDescriptor{
+		Platform:        "android-universal",
+		FileName:        "nostr_golded.apk",
+		Size:            int64(len(data)),
+		SHA256:          sha256Hex,
+		SHA3_512:        sha512Hex,
+		NostrChunkCount: len(chunks),
+		NostrChunkSize:  16,
+	}
+
+	destFile := filepath.Join(t.TempDir(), "nostr_golded.apk")
+	err = DownloadArtifactToFile(context.Background(), art, destFile, func(idx int) (*ChunkPayload, error) {
+		return chunks[idx], nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("DownloadArtifactToFile failed: %v", err)
+	}
+	if httpCalls != 0 {
+		t.Fatalf("expected 0 Blossom HTTP calls when URLs is empty and Nostr chunks succeed, got %d", httpCalls)
+	}
+}
+
