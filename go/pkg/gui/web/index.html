@@ -1,0 +1,2362 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' ws: wss: blob: data: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self';">
+  <title>VOQ // Voice Over Quantum</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Main App Layout Wrapper -->
+  <div class="app-layout">
+    <!-- Persistent Top Software Update Banner (Always visible when an uninstalled new version is available) -->
+    <div id="top-update-banner" class="top-update-banner hidden">
+      <div class="update-banner-left">
+        <span class="update-banner-icon">🚀</span>
+        <span class="update-banner-title" data-i18n="update_available_title">Update available:</span>
+        <strong id="top-banner-update-version" class="update-banner-ver">v1.0.11 (12)</strong>
+      </div>
+      <div class="update-banner-right">
+        <span id="top-banner-progress-text" class="update-banner-progress hidden">⏳ 0%</span>
+        <button id="btn-top-banner-install" class="btn-top-banner-install" data-i18n="btn_install_now">
+          ⬇️ Install Update
+        </button>
+      </div>
+    </div>
+
+    <!-- Unified Top Header Bar -->
+    <header class="app-topbar global-search-bar" id="global-search-bar">
+      <div class="topbar-left">
+        <button type="button" id="btn-sidebar-drawer" class="topbar-drawer-btn" title="Toggle navigation" aria-label="Toggle navigation" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <div class="brand" data-i18n-title="brand_tagline" title="If you are reading this — the resistance is you">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          </span>
+          <span class="brand-name">VOQ</span>
+        </div>
+      </div>
+
+      <div class="search-input-wrapper topbar-search">
+        <span class="search-icon" data-i18n-title="search_placeholder" title="Search messages">🔍</span>
+        <input 
+          type="text" 
+          id="global-search-input" 
+          class="global-search-input" 
+          data-i18n-placeholder="search_placeholder"
+          placeholder="Search messages or commands... [Ctrl+K]" 
+          autocomplete="off" 
+          spellcheck="false" 
+        />
+        <div class="search-actions-right">
+          <span id="search-count-pill" class="search-count-pill hidden">0 matches</span>
+          <button type="button" id="btn-search-clear" class="btn-search-clear hidden" data-i18n-title="search_clear" title="Clear search (Escape)">✕</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="tor-badge topbar-pill" id="tor-status" title="Tor Routing (click to toggle)" data-i18n-title="tor_toggle">Tor OFF</button>
+
+        <button type="button" id="btn-switch-network" class="btn-network-badge topbar-network-btn" title="Switch ecosystem / Secret Network" data-i18n-title="network_switch">
+          <span id="relay-status-dot" class="status-dot offline" title="0/0 relays"></span>
+          <span class="net-icon" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+          </span>
+          <span id="val-network-key" class="net-key-text">default</span>
+          <span class="net-arrow">▾</span>
+          <span class="sr-only" id="relays-status" data-i18n="relays_status">0/0 relays</span>
+        </button>
+
+        <div class="profile-menu-wrap" id="profile-menu-wrap">
+          <button type="button" class="user-pill topbar-profile-btn" id="current-user-pill" data-i18n-title="user_manage" title="Profile & QR code">
+            <span class="status-dot online"></span>
+            <span id="my-nickname" data-i18n="user_default">User</span>
+            <span class="user-pill-arrow">▾</span>
+          </button>
+          <div id="profile-dropdown-menu" class="popover-menu hidden" role="menu">
+            <button type="button" class="popover-item" id="btn-my-qr" role="menuitem">
+              <span class="popover-icon">📱</span>
+              <span data-i18n="qr_show">My QR Code</span>
+            </button>
+            <button type="button" class="popover-item" id="btn-share-my-profile" role="menuitem">
+              <span class="popover-icon">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              </span>
+              <span data-i18n="deeplink_share_btn">Share Link</span>
+            </button>
+            <button type="button" class="popover-item" id="btn-open-accounts" role="menuitem">
+              <span class="popover-icon">👤</span>
+              <span data-i18n="settings_switch_acc_btn">Switch Profile</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Soundtest Echo Mode Banner (Visible ONLY when started with -soundtest flag) -->
+    <div id="soundtest-bar" class="soundtest-bar hidden">
+      <div class="soundtest-bar-left">
+        <span>🎧</span>
+        <strong data-i18n="nav_echo_test">Echo Test</strong>
+        <span class="soundtest-tag">TEST</span>
+        <span class="soundtest-hint-inline" id="soundtest-hint" data-i18n="nav_echo_desc">Real-time auto-answer and voice return</span>
+      </div>
+      <button type="button" id="btn-toggle-echo" class="btn-echo-toggle">
+        <span id="val-echo-text" data-i18n="nav_echo_off">OFF</span>
+      </button>
+    </div>
+
+    <div class="app-container stage-mode-conference" id="app-container">
+    <div id="sidebar-drawer-backdrop" class="sidebar-drawer-backdrop hidden" aria-hidden="true"></div>
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="app-sidebar">
+
+      <div class="sidebar-actions new-menu-wrap">
+        <button type="button" id="btn-new-menu" class="btn btn-primary btn-cyber-cta full-width">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          <span data-i18n="nav_new">New</span>
+        </button>
+        <div id="new-action-menu" class="popover-menu new-action-popover hidden" role="menu">
+          <button type="button" id="btn-compose" class="popover-item" role="menuitem">
+            <span class="popover-icon">✏️</span>
+            <span data-i18n="nav_new_message">New Message</span>
+          </button>
+          <button type="button" id="btn-new-dm-pick" class="popover-item" role="menuitem">
+            <span class="popover-icon">💬</span>
+            <span data-i18n="new_menu_dm">Message Contact</span>
+          </button>
+          <button type="button" id="btn-new-group-pick" class="popover-item" role="menuitem">
+            <span class="popover-icon">🔒</span>
+            <span data-i18n="new_menu_group">Secret Group</span>
+          </button>
+          <button type="button" id="btn-new-conf-pick" class="popover-item" role="menuitem">
+            <span class="popover-icon">#</span>
+            <span data-i18n="new_menu_conference">Echo Conference</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Unified Conversation Filter Tabs -->
+      <div class="sidebar-filter-tabs" id="sidebar-filter-tabs" role="tablist">
+        <button type="button" class="sidebar-tab active" data-tab="all" role="tab" aria-selected="true" data-i18n="tab_all">All</button>
+        <button type="button" class="sidebar-tab" data-tab="chats" role="tab" aria-selected="false" data-i18n="tab_chats">Chats</button>
+        <button type="button" class="sidebar-tab" data-tab="echo" role="tab" aria-selected="false" data-i18n="tab_echo">Echo</button>
+      </div>
+
+      <!-- Unified Active Conversations List -->
+      <div class="sidebar-scroll-lists unified-scroll">
+        <div class="unified-conversations-list" id="unified-conversations-list">
+          <!-- Populated dynamically by renderUnifiedConversations() -->
+        </div>
+      </div>
+
+      <!-- Bottom 5-Icon Navigation Dock: Contacts | Groups | Conferences | Files | Settings -->
+      <div class="cyber-dock five-dock" role="toolbar" aria-label="Navigation Utilities">
+        <button type="button" id="btn-open-address-book" class="cyber-dock-btn" data-i18n-title="nav_contacts" title="Contacts & Address Book">
+          <span class="cyber-dock-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </span>
+          <span class="cyber-dock-label" data-i18n="dock_contacts">Contacts</span>
+          <span id="sidebar-directory-badge" class="cyber-dock-badge badge hidden">0</span>
+        </button>
+
+        <button type="button" id="btn-open-groups-dir" class="cyber-dock-btn" data-i18n-title="nav_secret_groups" title="Secret Groups">
+          <span class="cyber-dock-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          <span class="cyber-dock-label" data-i18n="dock_groups">Groups</span>
+        </button>
+
+        <button type="button" id="btn-open-conferences-dir" class="cyber-dock-btn" data-i18n-title="nav_areas" title="Echo Conferences">
+          <span class="cyber-dock-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></svg>
+          </span>
+          <span class="cyber-dock-label" data-i18n="dock_conferences">Conferences</span>
+        </button>
+
+        <button type="button" id="btn-open-file-transfers" class="cyber-dock-btn" title="File Manager: Inbox, Outbox, Offline queue" data-i18n-title="file_transfers_btn_title">
+          <span class="cyber-dock-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </span>
+          <span class="cyber-dock-label" data-i18n="dock_files">Files</span>
+          <span id="transfers-count-badge" class="cyber-dock-badge badge hidden">0</span>
+        </button>
+
+        <button type="button" id="btn-open-settings" class="cyber-dock-btn" title="Application, address book and data settings" data-i18n-title="settings_btn_title">
+          <span class="cyber-dock-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <span class="cyber-dock-label" data-i18n="nav_settings">Settings</span>
+        </button>
+      </div>
+    </aside>
+    <div id="splitter-sidebar" class="col-splitter col-splitter-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize (double-click to reset)"></div>
+
+    <!-- Center Column: Message List / Threads -->
+    <section class="messages-column">
+      <div class="column-header">
+        <div class="header-title-wrap">
+          <h2 id="current-area-title">GENERAL</h2>
+          <span id="threads-count-badge" class="count-pill" data-i18n="feed_threads_count">0 threads</span>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-open-group-chat" class="btn btn-secondary btn-sm btn-open-group-chat" data-i18n="feed_open_chat" data-i18n-title="feed_open_chat" title="Group Chat">👥 Chat</button>
+          <button type="button" id="btn-share-echo" class="btn-icon" data-i18n-title="deeplink_share_btn" title="Share Link" aria-label="Share Link">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </button>
+          <button id="btn-refresh" class="btn-icon" title="Refresh" data-i18n-title="btn_refresh">🔄</button>
+        </div>
+      </div>
+
+
+      <!-- Message Filter & Sort Toolbar -->
+      <div class="msg-toolbar" id="msg-toolbar">
+        <div class="msg-filter-chips">
+          <button type="button" class="filter-chip active" data-time="all" data-i18n="filter_all" data-i18n-title="filter_all" title="All">All</button>
+          <button type="button" class="filter-chip" data-time="1d" data-i18n="filter_1d" title="1d">1d</button>
+          <button type="button" class="filter-chip" data-time="2d" data-i18n="filter_2d" title="2d">2d</button>
+          <button type="button" class="filter-chip" data-time="7d" data-i18n="filter_7d" title="7d">7d</button>
+          <button type="button" class="filter-chip" data-time="30d" data-i18n="filter_30d" title="30d">30d</button>
+          <span class="toolbar-divider"></span>
+          <button type="button" class="filter-chip chip-toggle" id="filter-chip-unread" data-i18n-title="filter_unread" title="New"><span data-i18n="filter_unread">🔴 New</span> <span id="unread-filter-count" class="chip-count">0</span></button>
+          <button type="button" class="filter-chip chip-toggle" id="filter-chip-own" data-i18n-title="filter_own" title="Mine"><span data-i18n="filter_own">👤 Mine</span></button>
+        </div>
+        <div class="msg-toolbar-actions">
+          <div class="sort-dropdown-wrap">
+            <button type="button" id="btn-sort-mode" class="btn-sort-toggle" title="Sort Mode" data-i18n-title="sort_title">
+              <span id="sort-mode-label" data-i18n="sort_date">📅 By date (newest first)</span> <span class="chevron">▾</span>
+            </button>
+            <div id="sort-dropdown-menu" class="dropdown-menu hidden">
+              <div class="dropdown-item active" data-sort="date" data-i18n="sort_date">📅 By date (newest first)</div>
+              <div class="dropdown-item" data-sort="activity" data-i18n="sort_activity">⚡ By thread activity</div>
+              <div class="dropdown-item" data-sort="unread_first" data-i18n="sort_unread_first">🔴 Unread first</div>
+              <div class="dropdown-item" data-sort="flat" data-i18n="sort_flat">💬 Flat chronological feed</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="threads-list" id="threads-container">
+        <!-- Populated by JS -->
+        <div class="empty-state" data-i18n="feed_loading">Loading messages...</div>
+      </div>
+    </section>
+    <div id="splitter-messages" class="col-splitter col-splitter-messages" role="separator" aria-orientation="vertical" aria-label="Resize message list" title="Drag to resize (double-click to reset)"></div>
+
+    <!-- Right Column: Message Reader & Composer -->
+    <main class="reader-column">
+      <div id="reader-view" class="reader-content">
+        <div class="reader-header">
+          <div class="reader-header-top">
+            <button type="button" id="btn-reader-back" class="btn-reader-back" title="Back to threads" aria-label="Back to threads">←</button>
+            <h1 id="reader-subject" class="reader-title" data-i18n="reader_placeholder_title">Select a message to read</h1>
+            <span id="reader-privacy-badge" class="badge badge-privacy hidden" data-i18n="reader_privacy_dm">🔒 Direct E2E</span>
+            <span id="reader-pqc-badge" class="badge badge-privacy-quiet hidden" title="End-to-End Encrypted (NIST ML-KEM-768 + secp256k1)" data-i18n-title="reader_pqc_title">🔒</span>
+          </div>
+          <div class="message-meta-grid" id="reader-meta" style="display: none;">
+            <div class="meta-row">
+              <span class="meta-label" data-i18n="reader_from">From:</span>
+              <span class="meta-val" id="reader-from">-</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label" data-i18n="reader_to">To:</span>
+              <span class="meta-val" id="reader-to">-</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label" data-i18n="reader_date">Date:</span>
+              <span class="meta-val" id="reader-date">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="reader-body" id="reader-body">
+          <p class="placeholder-text" data-i18n="reader_placeholder_desc">Click any thread on the left to view text and replies.</p>
+        </div>
+
+        <!-- Image Thumbnail Preview -->
+        <div id="image-thumbnail-container" class="image-thumbnail-container hidden">
+          <img id="image-thumbnail-img" class="image-thumbnail" src="" alt="Image thumbnail" data-i18n-alt="reader_image_alt" />
+          <div class="image-thumbnail-caption" id="image-thumbnail-caption"></div>
+        </div>
+
+        <!-- Video / Media Player (NIP-94 Anonymous Media) -->
+        <div id="media-player-container" class="media-player-container hidden" style="margin: 12px 16px; padding: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-color); border-radius: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <div style="font-size: 13px; font-weight: 600; color: var(--gold-primary);" id="media-player-title" data-i18n="media_player_title">🎬 Media file</div>
+            <div style="display: flex; gap: 6px;">
+              <button type="button" id="btn-reveal-tor-media" class="btn btn-secondary btn-xs hidden" style="padding: 4px 10px; font-size: 11px;" data-i18n="media_in_folder">📁 In folder</button>
+              <button type="button" id="btn-download-tor-media" class="btn btn-secondary btn-xs" style="padding: 4px 10px; font-size: 11px;" data-i18n="media_download">📥 Download</button>
+            </div>
+          </div>
+          <video id="media-video-player" controls playsinline preload="auto" crossorigin="anonymous" style="max-width: 100%; max-height: 420px; width: 100%; border-radius: 6px; display: none; background: #000; outline: none;"></video>
+          <audio id="media-audio-player" controls preload="auto" crossorigin="anonymous" style="width: 100%; display: none; margin-top: 6px;"></audio>
+          <!-- Download Progress Bar -->
+          <div id="media-download-progress-wrap" class="hidden" style="margin-top: 8px; padding: 8px 10px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 6px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 4px; color: #93c5fd; font-family: var(--font-mono, monospace);">
+              <span id="media-download-status-label" data-i18n="media_loading">Loading...</span>
+              <span id="media-download-percent" style="font-weight: bold; color: #f59e0b;">0%</span>
+            </div>
+            <div style="width: 100%; height: 5px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; overflow: hidden;">
+              <div id="media-download-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.15s linear;"></div>
+            </div>
+          </div>
+          <div id="media-player-status" style="font-size: 11px; color: var(--text-muted); margin-top: 6px; font-family: monospace;"></div>
+        </div>
+
+        <!-- Attachment card (if present) -->
+        <div id="attachment-card" class="attachment-card hidden">
+          <div class="att-icon">📎</div>
+          <div class="att-info">
+            <div class="att-name" id="att-filename" data-i18n="default_attachment_name">file.pdf</div>
+            <div class="att-size" id="att-filesize">0 KB</div>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button id="btn-reveal-attachment" class="btn btn-secondary btn-xs hidden" data-i18n="att_in_folder">📁 In folder</button>
+            <button id="btn-save-attachment" class="btn btn-secondary" data-i18n="att_save">Save</button>
+          </div>
+        </div>
+
+        <div class="reader-actions" id="reader-actions" style="display: none;">
+          <div class="reader-actions-left">
+            <button id="btn-reply" class="btn-action btn-action-reply" title="Reply to message" data-i18n-title="action_reply_title">
+              <span class="btn-action-icon">💬</span>
+              <span class="btn-action-label" data-i18n="action_reply">Reply</span>
+            </button>
+            <button type="button" id="btn-forward-dm" class="btn-action btn-action-forward" title="Forward message to a private chat" data-i18n-title="action_forward_dm_title">
+              <span class="btn-action-icon">↪</span>
+              <span class="btn-action-label" data-i18n="action_forward_dm">Forward to DM</span>
+            </button>
+          </div>
+          <div class="reader-actions-right">
+            <button id="btn-chat-with-author" class="btn-action btn-action-chat" title="Open encrypted private chat with author" data-i18n-title="action_dm_title">
+              <span class="btn-action-icon">✉️</span>
+              <span class="btn-action-label" data-i18n="action_dm">Direct Message</span>
+            </button>
+            <button id="btn-direct-call" class="btn-action btn-action-call" title="Voice call to author" data-i18n-title="action_call_title">
+              <span class="btn-action-icon">📞</span>
+              <span class="btn-action-label" data-i18n="action_call">Call</span>
+            </button>
+            <button type="button" id="btn-share-post" class="btn-action btn-action-share" data-i18n-title="deeplink_share_btn" title="Share Link" aria-label="Share Link">
+              <span class="btn-action-icon" style="display:inline-flex;align-items:center;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              </span>
+              <span class="btn-action-label" data-i18n="deeplink_share_btn">Share Link</span>
+            </button>
+            <div class="overflow-menu-wrap" id="reader-overflow-wrap">
+              <button type="button" id="btn-reader-more" class="btn-action btn-action-more" title="More actions" data-i18n-title="action_more_title" aria-label="More actions">⋯</button>
+              <div id="reader-overflow-menu" class="popover-menu popover-menu-up hidden" role="menu">
+                <button type="button" id="btn-group-chat" class="popover-item" title="Group chat for this conference thread" data-i18n-title="action_group_title" role="menuitem">
+                  <span class="popover-icon">👥</span>
+                  <span data-i18n="action_group">Group Chat</span>
+                </button>
+                <button type="button" id="btn-pin-msg" class="popover-item hidden" title="Pin message to top of area" data-i18n-title="action_pin_title" role="menuitem">
+                  <span class="popover-icon">📌</span>
+                  <span data-i18n="action_pin">Pin</span>
+                </button>
+                <button type="button" id="btn-block-author" class="popover-item" title="Block author and hide messages" data-i18n-title="action_blacklist_title" role="menuitem">
+                  <span class="popover-icon">🚫</span>
+                  <span data-i18n="action_blacklist">Blacklist</span>
+                </button>
+                <button type="button" id="btn-mod-ban" class="popover-item hidden" title="Moderator ban in echo conference" data-i18n-title="action_mod_ban_title" role="menuitem">
+                  <span class="popover-icon">⚖️</span>
+                  <span data-i18n="action_mod_ban">Echo Ban</span>
+                </button>
+                <button type="button" id="btn-delete-msg" class="popover-item popover-item-danger hidden" title="Delete this message" data-i18n-title="action_delete_title" role="menuitem">
+                  <span class="popover-icon">🗑️</span>
+                  <span data-i18n="action_delete">Delete</span>
+                </button>
+                <button type="button" id="btn-delete-branch" class="popover-item popover-item-danger hidden" title="Delete this message and all replies (entire thread)" data-i18n-title="action_delete_branch_title" role="menuitem">
+                  <span class="popover-icon">🌿</span>
+                  <span data-i18n="action_delete_branch">Delete Thread</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline Stage: Direct / Group Live Chat (2-Column Messenger Mode) -->
+      <div id="stage-dm-view" class="inline-chat-stage hidden">
+        <div class="inline-chat-header">
+          <div class="chat-header-left">
+            <div class="chat-header-title-row">
+              <button type="button" id="chat-btn-back" class="stage-back-btn" title="Back" data-i18n-title="btn_back" aria-label="Back">←</button>
+              <h3 id="chat-title" data-i18n="chat_modal_title">💬 Chat</h3>
+              <span id="chat-pqc-badge" class="sr-only">ML-KEM-768 PQC</span>
+            </div>
+            <span id="chat-subtitle" class="chat-subtitle text-muted" data-i18n="loading">Loading...</span>
+          </div>
+          <div class="inline-chat-header-actions">
+            <div class="popover-anchor">
+              <button type="button" id="btn-chat-security-info" class="btn-icon stage-icon-btn" title="Encryption & Security Info" data-i18n-title="security_info_title" aria-label="Encryption info">🔒</button>
+              <div id="chat-security-popover" class="popover-menu popover-card hidden">
+                <div class="popover-card-title" data-i18n="security_popover_title">End-to-End Encrypted</div>
+                <div class="popover-card-desc" data-i18n="security_popover_dm_desc">Post-Quantum Hybrid (NIST ML-KEM-768 + secp256k1 Double Ratchet).</div>
+                <div class="popover-card-actions">
+                  <button type="button" id="chat-btn-reset-ratchet" class="popover-item hidden" title="Reset Double Ratchet E2E session on decryption errors" data-i18n-title="reset_ratchet_title">
+                    <span class="popover-icon">🔄</span>
+                    <span data-i18n="btn_reset_ratchet">Reset E2E</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button type="button" id="chat-btn-call" class="btn btn-secondary btn-sm hidden" title="Voice call to author" data-i18n-title="action_call_title" data-i18n="action_call">📞 Call</button>
+            <div class="popover-anchor">
+              <button type="button" id="btn-chat-more" class="btn-icon stage-icon-btn" title="More actions" data-i18n-title="action_more_title" aria-label="More actions">⋯</button>
+              <div id="chat-more-menu" class="popover-menu hidden" role="menu">
+                <button type="button" id="chat-btn-secret-invite" class="popover-item hidden" title="Invite to Secret Network" data-i18n-title="chat_secret_invite_title" role="menuitem">
+                  <span class="popover-icon">🔐</span>
+                  <span data-i18n="chat_secret_invite_title">Invite to Secret Network</span>
+                </button>
+                <button type="button" id="chat-btn-clear" class="popover-item popover-item-danger hidden" title="Clear all messages with this contact" data-i18n-title="chat_clear_title" role="menuitem">
+                  <span class="popover-icon">🗑️</span>
+                  <span data-i18n="btn_clear_chat">Clear</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-modal-body inline-chat-body">
+          <div class="chat-messages-container" id="chat-messages-container">
+            <!-- Chat messages stream -->
+          </div>
+          <div id="chat-attach-badge" class="chat-attach-badge hidden">
+            <img id="chat-attach-thumb" class="chat-attach-thumb hidden" src="" alt="Preview" data-i18n-alt="preview_alt" />
+            <span id="chat-attach-icon">📎</span>
+            <span id="chat-attach-name" class="chat-attach-name">file.jpg</span>
+            <span id="chat-attach-size" class="chat-attach-size text-muted"></span>
+            <div id="chat-burn-controls" class="burn-composer-controls hidden">
+              <button type="button" id="chat-burn-toggle" class="btn-burn-toggle" title="Burn after viewing" data-i18n-title="burn_toggle_title">
+                <span>🔥</span>
+                <span data-i18n="burn_toggle_label">Burn</span>
+              </button>
+              <select id="chat-burn-ttl-select" class="burn-ttl-select hidden" aria-label="Burn timer">
+                <option value="1">1s</option>
+                <option value="5">5s</option>
+                <option value="10" selected>10s</option>
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+                <option value="custom" data-i18n="burn_ttl_custom">Custom</option>
+              </select>
+              <input type="number" id="chat-burn-ttl-custom" class="burn-ttl-custom hidden" min="1" max="300" value="15" placeholder="1-300s" aria-label="Custom seconds" />
+            </div>
+            <button type="button" id="chat-btn-clear-attach" class="btn-badge-clear" title="Remove attachment" data-i18n-title="remove_attach_title">✕</button>
+          </div>
+        </div>
+
+        <div id="chat-active-transfer-bar" class="active-transfer-bar hidden">
+          <div class="active-transfer-header">
+            <div class="active-transfer-left">
+              <span class="active-transfer-icon">⚡</span>
+              <span id="chat-transfer-filename" class="active-transfer-filename">file.zip</span>
+            </div>
+            <div class="active-transfer-meta">
+              <span id="chat-transfer-speed" class="active-transfer-speed">0 KB/s</span>
+              <span id="chat-transfer-percent" class="active-transfer-percent">0%</span>
+              <button type="button" id="chat-btn-cancel-transfer" class="btn-badge-clear" title="Cancel transfer" data-i18n-title="cancel_transfer_title">✕</button>
+            </div>
+          </div>
+          <div class="active-transfer-progress-track">
+            <div id="chat-transfer-progress-fill" class="active-transfer-progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div id="chat-composer-banner" class="composer-context-banner hidden">
+          <div class="composer-context-body">
+            <div id="chat-composer-banner-title" class="composer-context-title"></div>
+            <div id="chat-composer-banner-snippet" class="composer-context-snippet"></div>
+          </div>
+          <button type="button" id="chat-composer-banner-clear" class="btn-badge-clear" title="Cancel" data-i18n-title="btn_cancel">✕</button>
+        </div>
+
+        <div class="inline-chat-footer chat-modal-footer">
+          <button type="button" id="chat-btn-open-attach" class="btn-icon chat-btn-attach" title="Attach file (File Manager)" data-i18n-title="compose_attach_title">📎</button>
+          <button type="button" id="chat-btn-open-camera" class="btn-icon chat-btn-attach" title="Record video or capture photo from camera" data-i18n-title="compose_camera_title">🎥</button>
+          <textarea id="chat-input-text" class="form-input chat-input-text" rows="1" data-i18n-placeholder="chat_input_placeholder" placeholder="Write a message... (Enter to send, Shift+Enter for new line)"></textarea>
+          <div class="popover-anchor" id="chat-privacy-popover-wrap">
+            <button type="button" id="btn-chat-privacy-toggle" class="btn-icon chat-btn-attach" title="Message privacy options" data-i18n-title="privacy_section_label" aria-label="Message privacy options">
+              <span>⏱️</span>
+              <span id="chat-privacy-active-dot" class="privacy-active-dot hidden"></span>
+            </button>
+            <div id="chat-privacy-bar-bottom" class="popover-menu popover-menu-up privacy-popover hidden">
+              <div class="popover-card-title" data-i18n="privacy_section_label">Message Privacy</div>
+              <button type="button" id="chat-toggle-ephemeral" class="btn-privacy-pill" title="Ephemeral messages: not stored on relays" data-i18n-title="privacy_ephemeral_title">
+                <span class="pill-icon">⚡</span>
+                <span class="pill-name">Eph:</span>
+                <span id="chat-val-ephemeral" class="pill-val" data-i18n="pill_off">OFF</span>
+              </button>
+              <button type="button" id="chat-toggle-burn" class="btn-privacy-pill" title="Burn on Read: self-destruct from relays after read" data-i18n-title="privacy_burn_title">
+                <span class="pill-icon">🔥</span>
+                <span class="pill-name">Burn:</span>
+                <span id="chat-val-burn" class="pill-val" data-i18n="pill_off">OFF</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" id="chat-btn-send" class="btn btn-primary chat-btn-send"><span data-i18n="compose_send_btn">Send</span></button>
+        </div>
+      </div>
+
+      <!-- Inline Stage: Secret Group Chat (2-Column Messenger Mode) -->
+      <div id="stage-sg-view" class="inline-chat-stage hidden">
+        <div class="inline-chat-header sg-header">
+          <div class="chat-header-left">
+            <div class="chat-header-title-row">
+              <button type="button" id="sg-btn-back" class="stage-back-btn" title="Back" data-i18n-title="btn_back" aria-label="Back">←</button>
+              <h3 id="sg-chat-title" data-i18n="sg_modal_title">🔒 Secret Group</h3>
+              <span id="sg-rules-badge" class="badge" style="margin-left: 6px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;">v1</span>
+            </div>
+            <span id="sg-chat-subtitle" class="chat-subtitle text-muted" data-i18n="sg_modal_subtitle">Encrypted group</span>
+          </div>
+          <div class="inline-chat-header-actions">
+            <div class="popover-anchor">
+              <button type="button" id="btn-sg-security-info" class="btn-icon stage-icon-btn" title="Encryption & Security Info" data-i18n-title="security_info_title" aria-label="Encryption info">🔒</button>
+              <div id="sg-security-popover" class="popover-menu popover-card hidden">
+                <div class="popover-card-title" data-i18n="security_popover_title">End-to-End Encrypted</div>
+                <div class="popover-card-desc" data-i18n="security_popover_sg_desc">Zero-Knowledge ephemeral secret group with graph protection.</div>
+              </div>
+            </div>
+            <button type="button" id="sg-btn-voice-toggle" class="btn btn-secondary btn-sm" data-i18n="sg_btn_voice_toggle" data-i18n-title="sg_btn_voice_toggle_title" title="Join group voice chat (HD Audio)">🎙️ Voice</button>
+            <button type="button" id="sg-btn-invite" class="btn btn-secondary btn-sm" data-i18n="sg_btn_invite" data-i18n-title="sg_btn_invite_title" title="Invite contact via NIP-59 Gift Wrap">➕ Invite</button>
+            <div class="popover-anchor">
+              <button type="button" id="btn-sg-more" class="btn-icon stage-icon-btn" title="More actions" data-i18n-title="action_more_title" aria-label="More actions">⋯</button>
+              <div id="sg-more-menu" class="popover-menu hidden" role="menu">
+                <button type="button" id="sg-btn-members" class="popover-item" title="View members and admin roles" role="menuitem">
+                  <span class="popover-icon">👥</span>
+                  <span>Members &amp; Roles</span>
+                </button>
+                <button type="button" id="sg-btn-upgrade-v2" class="popover-item hidden" title="Upgrade group to Rules v2 (admin-governed)" role="menuitem">
+                  <span class="popover-icon">⚡</span>
+                  <span>Upgrade to Rules v2</span>
+                </button>
+                <button type="button" id="sg-btn-enable-env-sig" class="popover-item hidden" title="Require cryptographic author signatures on every group message" role="menuitem">
+                  <span class="popover-icon">🔐</span>
+                  <span>Enable Strict Signatures</span>
+                </button>
+                <button type="button" id="sg-btn-voice-codec2-toggle" class="popover-item" data-i18n-title="sg_btn_codec2_toggle_title" title="Join in Secure Radio mode (Codec2 1.2k)" role="menuitem">
+                  <span class="popover-icon">📻</span>
+                  <span data-i18n="sg_btn_codec2_toggle">Secure Radio (1.2k)</span>
+                </button>
+                <button type="button" id="sg-btn-refresh" class="popover-item" data-i18n-title="sg_btn_refresh_title" title="Sync messages and reconnect to epoch" role="menuitem">
+                  <span class="popover-icon">🔄</span>
+                  <span data-i18n="sg_btn_refresh">Refresh</span>
+                </button>
+                <button type="button" id="sg-btn-leave" class="popover-item popover-item-danger" data-i18n-title="sg_btn_leave_title" title="Leave group and delete keys" role="menuitem">
+                  <span class="popover-icon">🚪</span>
+                  <span data-i18n="sg_btn_leave">Leave</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Voice Room Strip inside Group Chat -->
+        <div id="sg-voice-bar" class="sg-voice-bar hidden">
+          <div class="sg-voice-controls-row">
+            <div class="sg-voice-actions">
+              <button type="button" id="sg-btn-toggle-scrambler" class="sg-ctrl-btn sg-ctrl-scrambler" data-i18n="sg_ctrl_scrambler" data-i18n-title="sg_ctrl_scrambler_title" title="Disguise voice">🎭 Voice</button>
+              <button type="button" id="sg-btn-toggle-forced-codec" class="sg-ctrl-btn sg-ctrl-codec" data-i18n="sg_ctrl_codec" data-i18n-title="sg_ctrl_codec_title" title="Forced Codec2 / HD Audio">📻 Radio</button>
+              <button type="button" id="sg-btn-mute-toggle" class="sg-ctrl-btn sg-ctrl-mute" data-i18n="sg_ctrl_mute" data-i18n-title="sg_ctrl_mute_title" title="Toggle microphone">🎙️ Microphone</button>
+              <button type="button" id="sg-btn-ptt" class="sg-ctrl-btn sg-ctrl-ptt" data-i18n="sg_ctrl_ptt" data-i18n-title="sg_ctrl_ptt_title" title="Hold to talk">PTT (Hold)</button>
+              <button type="button" id="sg-btn-voice-leave" class="sg-ctrl-btn sg-ctrl-leave" data-i18n="sg_ctrl_leave" data-i18n-title="sg_ctrl_leave_title" title="Disconnect from voice chat">Leave ✕</button>
+            </div>
+          </div>
+          <div class="sg-voice-info-row">
+            <div class="sg-voice-status">
+              <span class="pulse-indicator"></span>
+              <span id="sg-voice-title" class="sg-voice-title" data-i18n="sg_voice_title">VOICE BROADCAST</span>
+              <span id="sg-voice-active-speaker" class="sg-voice-active-speaker hidden"></span>
+              <span id="sg-voice-speaker-count" class="badge badge-success">0</span>
+              <span id="sg-voice-relay-badge" class="sg-voice-relay-badge hidden" title="Active Nostr Relay" data-i18n-title="active_relay_title"></span>
+              <span id="sg-voice-codec-badge" class="sg-voice-codec-badge" data-i18n="sg_codec_hd_sound" title="Speech encoding mode" data-i18n-title="codec_mode_title">⚡ HD Audio</span>
+            </div>
+          </div>
+          <div id="sg-voice-speakers-list" class="sg-voice-speakers-list">
+            <!-- Speakers populated by JS -->
+          </div>
+        </div>
+
+        <div class="chat-modal-body inline-chat-body">
+          <div class="chat-messages-container" id="sg-chat-messages-container">
+            <!-- Secret group messages stream -->
+          </div>
+          <div id="sg-chat-attach-badge" class="chat-attach-badge hidden">
+            <img id="sg-chat-attach-thumb" class="chat-attach-thumb hidden" src="" alt="Preview" data-i18n-alt="preview_alt" />
+            <span id="sg-chat-attach-icon">📎</span>
+            <span id="sg-chat-attach-name" class="chat-attach-name">file.bin</span>
+            <span id="sg-chat-attach-size" class="chat-attach-size text-muted"></span>
+            <div id="sg-chat-burn-controls" class="burn-composer-controls hidden">
+              <button type="button" id="sg-chat-burn-toggle" class="btn-burn-toggle" title="Burn after viewing" data-i18n-title="burn_toggle_title">
+                <span>🔥</span>
+                <span data-i18n="burn_toggle_label">Burn</span>
+              </button>
+              <select id="sg-chat-burn-ttl-select" class="burn-ttl-select hidden" aria-label="Burn timer">
+                <option value="1">1s</option>
+                <option value="5">5s</option>
+                <option value="10" selected>10s</option>
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+                <option value="custom" data-i18n="burn_ttl_custom">Custom</option>
+              </select>
+              <input type="number" id="sg-chat-burn-ttl-custom" class="burn-ttl-custom hidden" min="1" max="300" value="15" placeholder="1-300s" aria-label="Custom seconds" />
+            </div>
+            <button type="button" id="sg-chat-btn-clear-attach" class="btn-badge-clear" title="Remove attachment" data-i18n-title="remove_attach_title">✕</button>
+          </div>
+        </div>
+
+        <div id="sg-composer-banner" class="composer-context-banner hidden">
+          <div class="composer-context-body">
+            <div id="sg-composer-banner-title" class="composer-context-title"></div>
+            <div id="sg-composer-banner-snippet" class="composer-context-snippet"></div>
+          </div>
+          <button type="button" id="sg-composer-banner-clear" class="btn-badge-clear" title="Cancel" data-i18n-title="btn_cancel">✕</button>
+        </div>
+
+        <div class="inline-chat-footer chat-modal-footer">
+          <button type="button" id="sg-chat-btn-open-attach" class="btn-icon chat-btn-attach" data-i18n-title="compose_pick_file" title="Send encrypted file stream">📎</button>
+          <textarea id="sg-chat-input-text" class="form-input chat-input-text" rows="1" data-i18n-placeholder="sg_input_placeholder" placeholder="Encrypted message in secret group..."></textarea>
+          <button type="button" id="sg-chat-btn-send" class="btn btn-primary chat-btn-send" data-i18n="sg_send_btn">Send</button>
+        </div>
+      </div>
+    </main>
+    </div>
+
+    <!-- Minimized Active Voice Call Strip (Visible when active call is minimized) -->
+    <div id="minimized-call-bar" class="minimized-call-bar hidden">
+      <div class="minimized-call-left">
+        <span class="pulse-dot"></span>
+        <span class="minimized-call-label" id="minimized-call-peer">Call: Peer</span>
+        <span class="minimized-call-sep">·</span>
+        <span class="minimized-call-timer" id="minimized-call-timer">00:00</span>
+      </div>
+      <div class="minimized-call-actions">
+        <button type="button" id="btn-minimized-mute" class="btn-mini-call" data-i18n-title="call_mute" title="Mute / Unmute">
+          <span id="minimized-mute-icon">🎙️</span>
+          <span id="minimized-mute-text" data-i18n="call_mute">Mute</span>
+        </button>
+        <button type="button" id="btn-expand-call" class="btn-mini-call btn-mini-expand" data-i18n-title="call_expand" title="Expand call window">
+          <span data-i18n="call_expand">Expand</span>
+          <span>^</span>
+        </button>
+        <button type="button" id="btn-minimized-hangup" class="btn-mini-call btn-mini-hangup" data-i18n-title="call_hangup" title="Hang up">
+          <span>✕</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Compose Message -->
+  <div id="modal-compose" class="modal-overlay hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="compose-modal-title" data-i18n="compose_title">New Message</h3>
+        <button class="modal-close" data-close="modal-compose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" style="position: relative;">
+          <label data-i18n="compose_target_label">To (Echo Conference or Recipient):</label>
+          <div class="compose-target-wrap">
+            <input type="text" id="compose-target" class="form-input" data-i18n-placeholder="compose_target_placeholder" placeholder="RU.NOSTR.BBS or nickname/npub" autocomplete="off" style="flex: 1;">
+            <button type="button" id="btn-compose-pick-contact" class="btn btn-secondary btn-sm" title="Select recipient from contacts" data-i18n-title="compose_pick_contact_title" data-i18n="nav_contacts" style="white-space: nowrap; padding: 6px 12px; font-size: 12px;">👤 Contacts</button>
+          </div>
+          <div id="compose-contact-suggestions" class="compose-contact-suggestions hidden"></div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="compose_subject_label">Subject:</label>
+          <input type="text" id="compose-subject" class="form-input" data-i18n-placeholder="compose_subject_placeholder" placeholder="Message subject">
+        </div>
+        <div class="form-group">
+          <label data-i18n="compose_body_label">Message Text:</label>
+          <textarea id="compose-body" class="form-textarea" rows="8" data-i18n-placeholder="compose_body_placeholder" placeholder="Write your message..."></textarea>
+        </div>
+        <div class="form-group-checkbox compose-privacy-box">
+          <label style="cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 8px; color: var(--text-primary, #f1f5f9);">
+            <input type="checkbox" id="compose-is-e2e"> <span data-i18n="compose_is_e2e">🔒 Private encrypted message (E2E Direct Message)</span>
+          </label>
+          <div id="compose-privacy-options" class="compose-privacy-options hidden">
+            <span class="privacy-section-label" data-i18n="compose_security_options">Protection Options:</span>
+            <span class="call-pqc-pill" title="Quantum decryption protection: NIST ML-KEM-768 + secp256k1 Hybrid KDF" data-i18n-title="quantum_protection_title">⚛️ ML-KEM-768 PQC</span>
+            <button type="button" id="btn-compose-ephemeral" class="btn-privacy-pill" title="Ephemeral messages: not stored on relays" data-i18n-title="privacy_ephemeral_title">
+              <span class="pill-icon">⚡</span>
+              <span class="pill-name">Eph:</span>
+              <span id="compose-val-ephemeral" class="pill-val" data-i18n="pill_off">OFF</span>
+            </button>
+            <button type="button" id="btn-compose-burn" class="btn-privacy-pill" title="Burn on Read: self-destruct from relays after read" data-i18n-title="privacy_burn_title">
+              <span class="pill-icon">🔥</span>
+              <span class="pill-name">Burn:</span>
+              <span id="compose-val-burn" class="pill-val" data-i18n="pill_off">OFF</span>
+            </button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="compose_attachment_label">Attachment (file or image):</label>
+          <div class="attach-picker-control" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button type="button" id="btn-open-file-manager" class="btn btn-secondary attach-select-btn" data-i18n="compose_pick_file">📁 Choose file...</button>
+            <button type="button" id="btn-open-camera-recorder" class="btn btn-secondary attach-select-btn" data-i18n="compose_camera" data-i18n-title="compose_camera_title" title="Camera / Video">🎥 Camera / Video</button>
+            <div id="attach-preview-badge" class="attach-preview-badge hidden">
+              <span id="attach-badge-icon">📎</span>
+              <span id="attach-badge-name" class="attach-badge-name">file.jpg</span>
+              <span id="attach-badge-size" class="attach-badge-size text-muted">(120 KB)</span>
+              <button type="button" id="btn-clear-attach" class="btn-badge-clear" title="Remove attachment" data-i18n-title="remove_attach_title">✕</button>
+            </div>
+            <input type="hidden" id="compose-attach" />
+          </div>
+        </div>
+        <div id="compose-upload-progress" class="compose-upload-progress hidden" style="margin-top: 10px; padding: 10px 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 8px; font-size: 13px; color: #93c5fd;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 14px; animation: pulse 1.5s infinite;">⏳</span>
+              <span id="compose-upload-status-text" data-i18n="compose_uploading">Anonymous E2E file upload...</span>
+            </div>
+            <span id="compose-upload-percent" style="font-weight: bold; font-size: 12px; color: var(--color-gold, #f59e0b);">0%</span>
+          </div>
+          <div style="width: 100%; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; overflow: hidden;">
+            <div id="compose-upload-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.2s linear;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-compose" id="btn-cancel-compose" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-send-message" class="btn btn-primary"><span data-i18n="compose_send_btn">🚀 Send</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Network Directory -->
+  <div id="modal-network-directory" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 720px; width: 92%; max-height: 88vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(0, 255, 204, 0.22), rgba(15, 23, 42, 0.96)); border-bottom: 1px solid rgba(0, 255, 204, 0.35); padding: 12px 18px; display: flex; align-items: center; justify-content: space-between;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 20px;">📖</span>
+          <div>
+            <div style="font-weight: 700; font-size: 15px; color: var(--neon-emerald, #00ffcc); letter-spacing: 0.5px;"><span data-i18n="directory_title">Network Directory (Public Address Book)</span></div>
+            <div style="font-size: 11px; color: #94a3b8;" id="directory-network-subtitle"><span data-i18n="directory_network_prefix">Network:</span> Private Network</div>
+          </div>
+        </div>
+        <button class="modal-close" data-close="modal-network-directory">×</button>
+      </div>
+
+      <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px;">
+        <!-- Self Publication Status Card -->
+        <div id="directory-self-card" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(0, 255, 204, 0.3); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span id="directory-self-status-icon" style="font-size: 14px;">⚪</span>
+              <span id="directory-self-status-text" style="font-size: 13px; font-weight: 600; color: #cbd5e1;" data-i18n="directory_not_published">You are not published in this network directory</span>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" id="btn-directory-toggle-form" class="btn btn-secondary btn-sm" style="font-size: 12px; border-color: rgba(0, 255, 204, 0.4); color: var(--neon-emerald, #00ffcc);" data-i18n="directory_publish_self">Publish Yourself</button>
+              <button type="button" id="btn-directory-remove-self" class="btn btn-danger btn-sm hidden" style="font-size: 12px;" data-i18n="directory_remove_self">Remove Yourself</button>
+            </div>
+          </div>
+
+          <!-- Publish form (collapsible) -->
+          <div id="directory-publish-form" class="hidden" style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 10px;">
+            <label style="font-size: 11.5px; color: #94a3b8;" data-i18n="directory_about_label">Status / About (optional, visible to participants):</label>
+            <input type="text" id="input-directory-about" class="form-control" data-i18n-placeholder="directory_about_placeholder" placeholder="e.g. Node SysOp, open to chat..." style="font-size: 12.5px; padding: 6px 10px; background: #020617; border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; border-radius: 4px;" />
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+              <button type="button" id="btn-directory-publish-cancel" class="btn btn-secondary btn-sm" data-i18n="btn_cancel" style="font-size: 12px;">Cancel</button>
+              <button type="button" id="btn-directory-publish-confirm" class="btn btn-primary btn-sm" style="font-size: 12px; background: var(--neon-emerald, #00ffcc); color: #000; font-weight: 700;" data-i18n="directory_publish_confirm">Publish Key & Nick</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search & Filter bar -->
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <input type="text" id="input-directory-search" class="form-control" data-i18n-placeholder="directory_search_hint" placeholder="Search by nick, npub or description..." style="flex: 1; font-size: 13px; padding: 7px 12px; background: #020617; border: 1px solid rgba(255, 255, 255, 0.15); color: #fff; border-radius: 4px;" />
+          <button type="button" id="btn-directory-refresh" class="btn btn-secondary btn-sm" title="Refresh" data-i18n-title="btn_refresh" style="padding: 7px 12px; font-size: 13px;">🔄</button>
+        </div>
+
+        <!-- Entries List -->
+        <div id="directory-list-container" style="display: flex; flex-direction: column; gap: 8px; min-height: 200px; max-height: 380px; overflow-y: auto;">
+          <div style="text-align: center; color: #64748b; padding: 24px 0; font-size: 13px;" data-i18n="directory_loading">Loading directory participants...</div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 18px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+        <div style="font-size: 11.5px; color: #64748b;" id="directory-footer-count" data-i18n="directory_total_count">Total participants: 0</div>
+        <button type="button" class="btn btn-secondary btn-sm" data-close="modal-network-directory" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add Contact -->
+  <div id="modal-add-contact" class="modal-overlay hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 data-i18n="add_contact_title">Add Contact</h3>
+        <button class="modal-close" data-close="modal-add-contact">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label data-i18n="contact_nick_label">Nickname:</label>
+          <input type="text" id="contact-nick" class="form-input" placeholder="Nickname" data-i18n-placeholder="contact_nick_ph">
+        </div>
+        <div class="form-group">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label style="margin-bottom: 0;" data-i18n="contact_addr_label">Nostr Address (npub1... or hex):</label>
+            <button type="button" id="btn-open-qr-scanner" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 2px 8px; border-color: rgba(234, 179, 8, 0.4); color: #fbbf24; display: inline-flex; align-items: center; gap: 4px;">
+              <span data-i18n="scan_qr_btn">📷 Scan QR</span>
+            </button>
+          </div>
+          <div style="position: relative; display: flex; align-items: center;">
+            <input type="text" id="contact-addr" class="form-input" placeholder="npub1..., voq:... or 64 hex characters" data-i18n-placeholder="contact_addr_ph" style="width: 100%;">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-add-contact" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-save-contact" class="btn btn-primary" data-i18n="btn_save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: QR Code Scanner -->
+  <div id="modal-qr-scanner" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 data-i18n="scan_qr_modal_title">📷 Scan QR Code</h3>
+        <button class="modal-close" data-close="modal-qr-scanner">×</button>
+      </div>
+      <div class="modal-body" style="text-align: center;">
+        <div id="qr-scanner-viewport" class="qr-scanner-viewport">
+          <video id="qr-scanner-video" playsinline muted autoplay></video>
+          <canvas id="qr-scanner-canvas" style="display: none;"></canvas>
+          <div class="qr-scanner-guide">
+            <div class="qr-scanner-laser"></div>
+            <div class="qr-scanner-corner tl"></div>
+            <div class="qr-scanner-corner tr"></div>
+            <div class="qr-scanner-corner bl"></div>
+            <div class="qr-scanner-corner br"></div>
+          </div>
+          <div id="qr-scanner-status" class="qr-scanner-status" data-i18n="camera_starting">Starting camera...</div>
+        </div>
+
+        <div class="qr-scanner-fallbacks" style="margin-top: 14px;">
+          <div style="font-size: 12px; color: #94a3b8; margin-bottom: 8px;">
+            <span data-i18n="qr_file_or_paste">Or choose a QR file / paste screenshot:</span>
+          </div>
+          <div style="display: flex; gap: 8px; justify-content: center;">
+            <label class="btn btn-secondary btn-sm" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+              <span data-i18n="pick_file_btn">📁 Choose file</span>
+              <input type="file" id="qr-file-input" accept="image/*" style="display: none;">
+            </label>
+            <button type="button" id="btn-qr-paste" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+              <span data-i18n="paste_clipboard_btn">📋 Paste from clipboard</span>
+            </button>
+          </div>
+          <div style="font-size: 11px; color: #64748b; margin-top: 6px;">
+            <span data-i18n="drag_drop_hint">Drag &amp; Drop and Ctrl+V / ⌘+V supported</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button type="button" class="btn btn-secondary" data-close="modal-qr-scanner" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Create Echo Area -->
+  <div id="modal-create-area" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3 data-i18n="new_echo_title">⚡ New Echo Conference</h3>
+        <button class="modal-close" data-close="modal-create-area">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" style="font-size: 13px; margin-bottom: 12px;">
+          <span data-i18n="new_echo_desc">Create a new echo conference in the current network.</span>
+        </p>
+        <div class="form-group">
+          <label data-i18n="new_echo_name_label">Echo Conference Name:</label>
+          <input type="text" id="create-area-name" class="form-input" placeholder="e.g. RU.GOLANG or DEV" data-i18n-placeholder="create_area_ph" style="text-transform: uppercase;">
+        </div>
+        <div class="form-group">
+          <label data-i18n="new_echo_desc_label">Conference Description (optional):</label>
+          <input type="text" id="create-area-desc" class="form-input" placeholder="Go developers echo conference">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-create-area" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-submit-create-area" class="btn btn-primary"><span data-i18n="new_echo_submit_btn">⚡ Create in Network</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Privacy Mode Onboarding (First Run / Unconfigured) -->
+  <div id="modal-privacy-mode-onboarding" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🛡️</span>
+          <h3 style="margin: 0;">Choose Operating Mode</h3>
+        </div>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px;">
+        <p class="text-muted" style="font-size: 12px; line-height: 1.5; margin: 0;">
+          NIP-59 Gift Wrap hides the sender, but in Clearnet without Tor the outer <code>#p</code> tag exposes your IP and recipient npub to the relay operator. Select your mode (can be changed anytime in Settings):
+        </p>
+        <div id="onboard-card-secret" style="cursor: pointer; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 8px; padding: 12px;">
+          <div style="font-weight: 700; font-size: 13px; color: #10b981; margin-bottom: 4px;">🧅 Secret Mode (Tor-Only)</div>
+          <div class="text-muted" style="font-size: 12px; line-height: 1.45;">
+            • Messages, calls, subscriptions &amp; notifications work ONLY when Tor is running.<br>
+            • Clearnet fallback &amp; P2P UDP calls are strictly blocked.
+          </div>
+        </div>
+        <div id="onboard-card-normal" style="cursor: pointer; background: rgba(234, 179, 8, 0.08); border: 1.5px solid #eab308; border-radius: 8px; padding: 12px;">
+          <div style="font-weight: 700; font-size: 13px; color: #eab308; margin-bottom: 4px;">🌐 Normal Mode (Clearnet + Tor)</div>
+          <div class="text-muted" style="font-size: 12px; line-height: 1.45;">
+            • Works immediately over regular internet and uses Tor when available.<br>
+            • Relay operator can see your IP address when Tor is off.
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-onboard-mode-secret" class="btn btn-secondary" style="border-color: #10b981; color: #10b981;">🧅 Use Secret Mode</button>
+        <button id="btn-onboard-mode-normal" class="btn btn-primary">🌐 Use Normal Mode</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Post-Registration Profile Security Setup -->
+  <div id="modal-profile-security-setup" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 540px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🛡️</span>
+          <h3 style="margin: 0;" data-i18n="sec_setup_title">Profile Security Setup</h3>
+        </div>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 12px; font-size: 12.5px;">
+        <p class="text-muted" style="margin: 0; line-height: 1.45;" data-i18n="sec_setup_desc">
+          Configure security for this profile before connecting to relays.
+        </p>
+        <div>
+          <label class="form-label" style="font-weight: 600;" data-i18n="sec_setup_mode_label">Operating Mode</label>
+          <select id="sec-setup-privacy-mode" class="form-input">
+            <option value="secret">🧅 Secret Mode (Tor-Only)</option>
+            <option value="normal">🌐 Normal Mode (Clearnet + Tor)</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" style="font-weight: 600;" data-i18n="sec_setup_cs_label">Content Security Preset</label>
+          <select id="sec-setup-cs-preset" class="form-input">
+            <option value="paranoid">🛡️ Paranoid (Strictest)</option>
+            <option value="balanced" selected>⚖️ Balanced (Recommended)</option>
+            <option value="permissive">📂 Permissive</option>
+          </select>
+        </div>
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="sec-setup-cover-traffic" checked>
+          <span data-i18n="sec_setup_cover_traffic">Enable Cover Traffic (decoy NIP-59 packets)</span>
+        </label>
+        <div id="sec-setup-error" class="validation-msg error hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-sec-setup-confirm" class="btn btn-primary" data-i18n="sec_setup_confirm_btn">Save &amp; Enter Messenger</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Tor Required in Secret Mode -->
+  <div id="modal-tor-required" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🧅</span>
+          <h3 style="margin: 0; color: #ef4444;">Tor Required (Secret Mode)</h3>
+        </div>
+        <button class="modal-close" data-close="modal-tor-required">×</button>
+      </div>
+      <div class="modal-body" style="font-size: 13px; line-height: 1.5;">
+        <p style="margin-top: 0;">
+          Secret Mode blocks all Clearnet connections to prevent <code>#p</code> metadata and IP leaks.
+        </p>
+        <p style="margin-bottom: 0;">
+          Start a local Tor daemon or Tor Browser (SOCKS5 on <code>127.0.0.1:9050</code> / <code>9150</code>) and retry sending.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" data-close="modal-tor-required">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div id="modal-settings" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-settings" style="max-width: 540px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">⚙️</span>
+          <h3 style="margin: 0;" data-i18n="settings_title">Settings</h3>
+        </div>
+        <button class="modal-close" data-close="modal-settings">×</button>
+      </div>
+      <div class="settings-tabs-bar" id="settings-tabs-bar" role="tablist">
+        <button type="button" class="settings-tab-btn active" data-settings-tab="mode" role="tab" aria-selected="true">
+          <span>🛡️</span> <span data-i18n="settings_tab_mode">Mode &amp; Network</span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-settings-tab="data" role="tab" aria-selected="false">
+          <span>💾</span> <span data-i18n="settings_tab_data">Data &amp; Contacts</span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-settings-tab="language" role="tab" aria-selected="false">
+          <span>🌍</span> <span data-i18n="settings_tab_lang">Language</span>
+        </button>
+        <button type="button" class="settings-tab-btn" data-settings-tab="updates" role="tab" aria-selected="false">
+          <span>🚀</span> <span data-i18n="settings_tab_updates">Updates</span>
+        </button>
+      </div>
+      <div class="modal-body settings-modal-body">
+
+        <!-- Tab 1: Mode & Network -->
+        <div class="settings-tab-panel" data-settings-panel="mode">
+          <!-- Operating Mode -->
+          <div id="settings-privacy-mode-section" class="settings-card settings-card-accent">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 18px;">🛡️</span>
+                <span style="font-weight: 700; font-size: 14px; color: var(--gold-primary, #eab308);" data-i18n="settings_operating_mode_title">Operating Mode</span>
+              </div>
+              <span id="settings-privacy-mode-badge" style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(234, 179, 8, 0.15); color: #eab308;">NORMAL</span>
+            </div>
+            <p class="text-muted" style="font-size: 12px; line-height: 1.45; margin-bottom: 10px;" data-i18n-html="settings_operating_mode_desc">
+              <strong>Secret Mode (Tor-Only):</strong> All messages, calls, subscriptions, and notifications work ONLY via Tor SOCKS5 (127.0.0.1:9050 / 9150). Clearnet &amp; P2P UDP are blocked.<br>
+              <strong>Normal Mode:</strong> Works over regular Clearnet and uses Tor when running.
+            </p>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-settings-mode-secret" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="settings_mode_secret_btn">🧅 Secret (Tor-Only)</button>
+              <button type="button" id="btn-settings-mode-normal" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="settings_mode_normal_btn">🌐 Normal (Clearnet)</button>
+            </div>
+          </div>
+
+          <!-- Echo Auto-Signature -->
+          <div id="settings-echo-sig-section" class="settings-card">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="font-size: 16px;">✍️</span>
+              <span style="font-weight: 700; font-size: 13.5px; color: var(--gold-primary, #eab308);" data-i18n="settings_echo_sig_title">Echo Auto-Signature</span>
+            </div>
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 10px; cursor: pointer;">
+              <input type="checkbox" id="settings-echo-sig-random">
+              <span data-i18n="settings_echo_sig_random_label">Append random slogan in Echo messages</span>
+            </label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input type="text" id="settings-echo-sig-custom" class="form-input" style="flex: 1; font-size: 12.5px;" data-i18n-placeholder="settings_echo_sig_custom_placeholder" placeholder="Custom signature (optional, overrides random)">
+              <button type="button" id="btn-settings-echo-sig-save" class="btn btn-primary btn-sm" data-i18n="settings_echo_sig_save_btn">Save</button>
+            </div>
+          </div>
+
+          <!-- Content Security -->
+          <div id="settings-content-security-section" class="settings-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 16px;">🛡️</span>
+                <span style="font-weight: 700; font-size: 13.5px; color: var(--gold-primary, #eab308);" data-i18n="settings_cs_title">Content Security</span>
+              </div>
+              <select id="settings-cs-preset" class="form-input" style="width: auto; font-size: 12px; padding: 3px 8px;">
+                <option value="paranoid" data-i18n="settings_cs_preset_paranoid">Paranoid</option>
+                <option value="balanced" data-i18n="settings_cs_preset_balanced">Balanced</option>
+                <option value="permissive" data-i18n="settings_cs_preset_permissive">Permissive</option>
+                <option value="custom" data-i18n="settings_cs_preset_custom">Custom</option>
+              </select>
+            </div>
+            <details id="settings-cs-advanced" style="margin-top: 6px;">
+              <summary style="cursor: pointer; font-size: 12px; color: var(--text-muted); user-select: none; margin-bottom: 8px;" data-i18n="settings_cs_advanced_toggle">Advanced options</summary>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 12px;">
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-image-cdr">
+                  <span data-i18n="settings_cs_image_cdr">Re-encode incoming images (CDR)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-keep-safe-exif">
+                  <span data-i18n="settings_cs_keep_safe_exif">Keep safe EXIF (camera/date)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-strip-outbound">
+                  <span data-i18n="settings_cs_strip_outbound">Strip GPS/EXIF on send</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-video-remux">
+                  <span data-i18n="settings_cs_video_remux">Remux video containers</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-sanitize-pdf">
+                  <span data-i18n="settings_cs_sanitize_pdf">Sanitize PDFs (strip JS/URI)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-sanitize-office">
+                  <span data-i18n="settings_cs_sanitize_office">Strip Office macros/links</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-block-unverified-pdf">
+                  <span data-i18n="settings_cs_block_unverified_pdf">Block encrypted/unverified PDFs</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-stranger-video">
+                  <span data-i18n="settings_cs_stranger_video">Inline video from strangers</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-trusted-autodl">
+                  <span data-i18n="settings_cs_trusted_autodl">Auto-download from contacts</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                  <input type="checkbox" id="cs-stranger-exec">
+                  <span data-i18n="settings_cs_stranger_exec">Allow executables from strangers</span>
+                </label>
+              </div>
+            </details>
+          </div>
+
+          <!-- Cover Traffic -->
+          <div id="settings-profile-lock-section" class="settings-card">
+            <div style="display: flex; flex-direction: column; gap: 8px; font-size: 12px;">
+              <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                <input type="checkbox" id="settings-cover-traffic">
+                <span data-i18n="sec_setup_cover_traffic">Enable Cover Traffic (background noise protection)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Data & Contacts -->
+        <div class="settings-tab-panel hidden" data-settings-panel="data">
+          <!-- Address Book -->
+          <div class="settings-card">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="font-size: 18px;">📇</span>
+              <span style="font-weight: 700; font-size: 14px; color: var(--gold-primary, #eab308);" data-i18n="settings_address_book">Address Book & Contacts</span>
+            </div>
+            <p class="text-muted" style="font-size: 12px; line-height: 1.45; margin-bottom: 12px;" data-i18n="settings_address_book_desc">
+              Deletes from the address book all contacts with whom you had no correspondence. Contacts with message history will be preserved.
+            </p>
+            <button type="button" id="btn-settings-cleanup-contacts" class="btn btn-danger" style="display: flex; align-items: center; gap: 6px; font-weight: 600;">
+              <span>🧹</span>
+              <span data-i18n="settings_cleanup_contacts_btn">Clean Address Book (remove contacts without chats)</span>
+            </button>
+          </div>
+
+          <!-- Database Messages Cleanup -->
+          <div class="settings-card">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="font-size: 18px;">💾</span>
+              <span style="font-weight: 700; font-size: 14px; color: var(--gold-primary, #eab308);" data-i18n="settings_purge_title">Conference Message Purge</span>
+            </div>
+            <p class="text-muted" style="font-size: 12px; line-height: 1.45; margin-bottom: 12px;" data-i18n="settings_purge_desc">
+              Purge outdated public conference messages to save disk space and compact SQLite database.
+            </p>
+            <button type="button" id="btn-settings-open-purge-msgs" class="btn btn-secondary btn-sm" style="display: flex; align-items: center; gap: 6px;">
+              <span>🧹</span>
+              <span data-i18n="settings_purge_btn">Open message purge...</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Interface Language -->
+        <div class="settings-tab-panel hidden" data-settings-panel="language">
+          <div class="settings-card">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+              <span style="font-size: 18px;">🌍</span>
+              <span style="font-weight: 700; font-size: 14px; color: var(--gold-primary, #eab308);" data-i18n="settings_lang_title">Interface Language</span>
+            </div>
+            <p class="text-muted" style="font-size: 12px; line-height: 1.45; margin-bottom: 12px;" data-i18n="settings_lang_desc">
+              Choose your preferred display language for menus, dialogs, and notifications.
+            </p>
+            <select id="select-lang-modal" class="lang-selector" style="width: 100%; max-width: 260px; padding: 6px 10px; font-size: 13px;">
+              <option value="en">🇬🇧 English</option>
+              <option value="ru">🇷🇺 Русский</option>
+              <option value="zh">🇨🇳 中文 (简体)</option>
+              <option value="es">🇪🇸 Español</option>
+              <option value="de">🇩🇪 Deutsch</option>
+              <option value="pt">🇧🇷 Português</option>
+              <option value="fa">🇮🇷 فارسی (RTL)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Tab 4: Software Update (Post-Quantum 3-of-10 Quorum) -->
+        <div class="settings-tab-panel hidden" data-settings-panel="updates">
+          <div id="settings-update-section" class="settings-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 18px;">🚀</span>
+                <span style="font-weight: 700; font-size: 14px; color: var(--gold-primary, #eab308);" data-i18n="settings_update_title">Software Update</span>
+              </div>
+              <button type="button" id="btn-check-updates" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 3px 8px;" data-i18n="btn_check_updates">
+                🔄 Check
+              </button>
+            </div>
+            <div id="settings-update-current" class="text-muted" style="font-size: 12px; margin-bottom: 8px;">
+              <span data-i18n="current_version_label">Current Version:</span> <strong id="lbl-current-version" style="color: #f1f5f9;">1.0.24</strong>
+            </div>
+            <div id="settings-update-details" class="hidden" style="margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px;">
+              <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                <span class="badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 11px; font-weight: 600;">⚡ <span id="lbl-update-ver">v1.0.11</span></span>
+              </div>
+              <div style="font-size: 11.5px; color: #94a3b8; line-height: 1.5; margin-bottom: 8px;">
+                <div>📅 <span data-i18n="released_label">Released:</span> <span id="lbl-update-date" style="color: #cbd5e1;"></span></div>
+                <div>📦 <span data-i18n="size_label">Size:</span> <span id="lbl-update-size" style="color: #cbd5e1;"></span></div>
+              </div>
+              <div id="lbl-update-notes" style="background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 6px; padding: 8px; font-size: 11.5px; color: #e2e8f0; margin-bottom: 10px; white-space: pre-wrap; max-height: 100px; overflow-y: auto;"></div>
+              <div id="update-install-controls" style="display: flex; gap: 8px;">
+                <button type="button" id="btn-settings-install-update" class="btn btn-primary btn-sm" style="font-weight: 600; display: flex; align-items: center; gap: 6px;">
+                  <span>⬇️</span> <span data-i18n="btn_install_now">Install Update</span>
+                </button>
+              </div>
+              <div id="settings-update-progress-wrap" class="hidden" style="margin-top: 10px;">
+                <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; color: #94a3b8;">
+                  <span id="lbl-settings-update-status">Downloading...</span>
+                  <span id="lbl-settings-update-pct">0%</span>
+                </div>
+                <div style="background: rgba(255,255,255,0.1); border-radius: 4px; height: 6px; overflow: hidden;">
+                  <div id="bar-settings-update-progress" style="width: 0%; height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.2s;"></div>
+                </div>
+              </div>
+            </div>
+            <div id="settings-update-uptodate" class="hidden" style="font-size: 12px; color: #10b981; margin-top: 6px;">
+              ✓ <span data-i18n="app_up_to_date">Your app is up to date!</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="modal-settings" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Purge Messages -->
+  <div id="modal-purge-messages" class="modal-overlay hidden">
+
+    <div class="modal-dialog" style="max-width: 480px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">🧹</span>
+          <h3 style="margin: 0;" data-i18n="purge_modal_title">Message Purge</h3>
+        </div>
+        <button class="modal-close" data-close="modal-purge-messages">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" style="font-size: 13px; margin-bottom: 14px;">
+          <span data-i18n="purge_modal_desc">Purges outdated public conference messages to save disk space and compact SQLite database.</span>
+        </p>
+        
+        <div class="form-group">
+          <label style="font-weight: 600; margin-bottom: 8px; display: block;"><span data-i18n="purge_period_label">Purge Period (delete older than):</span></label>
+          <div class="purge-radio-group">
+            <label class="purge-radio-option" style="color: #f87171;">
+              <input type="radio" name="purge-days" value="0">
+              <span data-i18n="purge_all_messages">⚡ All messages (full purge)</span>
+            </label>
+            <label class="purge-radio-option">
+              <input type="radio" name="purge-days" value="1">
+              <span data-i18n="purge_older_1d">Older than 1 day (24h)</span>
+            </label>
+            <label class="purge-radio-option">
+              <input type="radio" name="purge-days" value="2">
+              <span data-i18n="purge_older_2d">Older than 2 days (48h)</span>
+            </label>
+            <label class="purge-radio-option">
+              <input type="radio" name="purge-days" value="7" checked>
+              <span data-i18n="purge_older_7d">Older than 1 week (7 days)</span>
+            </label>
+            <label class="purge-radio-option">
+              <input type="radio" name="purge-days" value="30">
+              <span data-i18n="purge_older_30d">Older than 1 month (30 days)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 14px;">
+          <label class="purge-checkbox-option">
+            <input type="checkbox" id="purge-keep-own" checked>
+            <span data-i18n="purge_keep_own"><strong>Keep my messages</strong> (uncheck to delete own test posts)</span>
+          </label>
+
+          <label class="purge-checkbox-option" style="margin-top: 8px;">
+            <input type="checkbox" id="purge-only-current-area" checked>
+            <span><span data-i18n="purge_only_current">Only for current conference (</span><strong id="purge-current-area-label">GENERAL</strong>)</span>
+          </label>
+        </div>
+
+        <div class="purge-notice-box" style="margin-top: 14px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 6px; padding: 10px 12px; font-size: 12px; color: #93c5fd;">
+          <span data-i18n="purge_netmail_notice">🛡️ Direct messages (Netmail / E2E) are fully protected and never affected by message purging.</span><br>
+          <span data-i18n="purge_vacuum_notice">⚡ After deleting records, SQLite database vacuum (VACUUM) is performed automatically.</span>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-purge-messages" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-submit-purge" class="btn btn-danger"><span data-i18n="purge_execute_btn">🧹 Execute Purge</span></button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal: Incoming File Offer Dialog -->
+  <div id="modal-incoming-file-offer" class="modal-overlay hidden">
+    <div class="modal-dialog incoming-file-dialog" style="max-width: 460px; border: 1px solid rgba(16, 185, 129, 0.45); box-shadow: 0 16px 45px rgba(0, 0, 0, 0.6), 0 0 25px rgba(16, 185, 129, 0.35); border-radius: 12px; overflow: hidden; background: #0f172a;">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(30, 41, 59, 0.95)); border-bottom: 1px solid rgba(16, 185, 129, 0.3); padding: 12px 16px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📁</span>
+          <h3 style="margin: 0; color: #f8fafc; font-size: 16px; font-weight: 700;" data-i18n="incoming_file_title">Incoming File (P2P)</h3>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-incoming-file">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #10b981, #059669); display: flex; align-items: center; justify-content: center; font-size: 18px;">👤</div>
+            <div>
+              <div style="font-weight: 700; color: #f8fafc; font-size: 15px;" id="incoming-file-from" data-i18n="default_peer_nick">Peer</div>
+              <div style="font-size: 11px; color: #94a3b8;"><span data-i18n="incoming_file_offers">Offers to transfer a file</span></div>
+            </div>
+          </div>
+          <span class="badge" style="font-size: 11px; padding: 3px 8px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);" data-i18n="relay_e2e_ip_hidden">🌐 Relay E2E (IP hidden)</span>
+        </div>
+
+        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 14px; margin-bottom: 16px;">
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <div style="font-size: 28px;">📄</div>
+            <div style="overflow: hidden; flex: 1;">
+              <div style="font-weight: 700; color: #f1f5f9; font-size: 14px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;" id="incoming-file-name">archive.zip</div>
+              <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;" id="incoming-file-size">15.4 MB</div>
+            </div>
+          </div>
+          <div id="incoming-file-text" style="color: #cbd5e1; font-size: 12px; margin-top: 8px; font-style: italic; display: none;"></div>
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+          <button type="button" id="btn-accept-incoming-file" class="btn btn-success" style="flex: 1; justify-content: center; padding: 10px 14px; font-weight: 600; font-size: 14px; border-radius: 8px;">
+            <span data-i18n="incoming_file_accept">📥 Accept & Download</span>
+          </button>
+          <button type="button" id="btn-reject-incoming-file" class="btn btn-secondary" style="flex: 1; justify-content: center; padding: 10px 14px; font-weight: 600; font-size: 14px; border-radius: 8px;">
+            <span data-i18n="incoming_file_reject">✕ Decline</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: File Transfers Manager (Inbox / Outbox) -->
+  <div id="modal-file-transfers" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 720px; width: 92%; max-height: 85vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📁</span>
+          <h3 style="margin: 0;" data-i18n="transfers_modal_title">File Transfers (Inbox &amp; Outbox)</h3>
+        </div>
+        <button class="modal-close" data-close="modal-file-transfers">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
+        <!-- Sub tabs: Inbox / Outbox -->
+        <div class="transfers-tabs-bar" style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+          <button type="button" id="tab-transfers-inbox" class="btn btn-sm btn-primary" style="display: flex; align-items: center; gap: 6px;">
+            <span data-i18n="transfers_tab_inbox">📥 Inbox</span>
+            <span id="transfers-tab-inbox-count" class="badge">0</span>
+          </button>
+          <button type="button" id="tab-transfers-outbox" class="btn btn-sm btn-secondary" style="display: flex; align-items: center; gap: 6px;">
+            <span data-i18n="transfers_tab_outbox">📤 Outbox</span>
+            <span id="transfers-tab-outbox-count" class="badge">0</span>
+          </button>
+          <div style="margin-left: auto;">
+            <button type="button" id="btn-refresh-transfers" class="btn btn-secondary btn-sm" title="Refresh" data-i18n-title="btn_refresh" data-i18n="btn_refresh">🔄 Refresh</button>
+          </div>
+        </div>
+
+        <!-- Transfers List Container -->
+        <div id="transfers-list-container" style="display: flex; flex-direction: column; gap: 10px;">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button type="button" class="btn btn-secondary" data-close="modal-file-transfers" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Incoming Call Dialog -->
+  <div id="modal-incoming-call" class="modal-overlay hidden">
+    <div class="modal-dialog call-dialog">
+      <div class="call-dialog-icon">📞</div>
+      <h3 id="incoming-caller-title" data-i18n="incoming_call_title">Incoming Call</h3>
+      <p id="incoming-caller-desc" data-i18n="incoming_call_desc">Incoming call...</p>
+      <div id="incoming-call-pqc" class="call-pqc-pill hidden" style="margin-bottom: 14px;">⚛️ Post-Quantum Stream · ML-KEM-768</div>
+      <div class="call-dialog-buttons">
+        <button id="btn-accept-call" class="btn btn-success btn-lg"><span data-i18n="call_accept_btn">✅ Answer</span></button>
+        <button id="btn-reject-call" class="btn btn-danger btn-lg"><span data-i18n="call_reject_btn">❌ Decline</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Incoming Direct Message Popup Overlay -->
+  <div id="modal-incoming-dm" class="modal-overlay hidden">
+    <div class="modal-dialog incoming-dm-dialog" style="max-width: 490px; border: 1px solid rgba(99, 102, 241, 0.45); box-shadow: 0 16px 45px rgba(0, 0, 0, 0.6), 0 0 25px rgba(99, 102, 241, 0.35); border-radius: 12px; overflow: hidden; background: #0f172a;">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.3), rgba(30, 41, 59, 0.95)); border-bottom: 1px solid rgba(99, 102, 241, 0.3); padding: 12px 16px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;">📩</span>
+          <h3 style="margin: 0; color: #f8fafc; font-size: 16px; font-weight: 700;" data-i18n="incoming_dm_title">New Direct Message</h3>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-incoming-dm">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #6366f1, #a855f7); display: flex; align-items: center; justify-content: center; font-size: 18px; box-shadow: 0 2px 8px rgba(99,102,241,0.4);">👤</div>
+            <div>
+              <div style="font-weight: 700; color: #f8fafc; font-size: 15px;" id="incoming-dm-from" data-i18n="default_peer_nick">Peer</div>
+              <div style="font-size: 11px; color: #94a3b8;" id="incoming-dm-time" data-i18n="incoming_dm_just_now">Just now</div>
+            </div>
+          </div>
+          <span class="badge badge-privacy" style="font-size: 11px; padding: 3px 8px;" data-i18n="e2e_encrypted">🔒 E2E Encrypted</span>
+        </div>
+
+        <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;">
+          <div style="font-weight: 700; color: #cbd5e1; font-size: 12px; margin-bottom: 6px; letter-spacing: 0.3px;" id="incoming-dm-subject" data-i18n="incoming_dm_subject_default">Subject: Direct Message</div>
+          <div style="color: #f1f5f9; font-size: 13px; line-height: 1.5; max-height: 120px; overflow-y: auto; white-space: pre-wrap; font-family: inherit;" id="incoming-dm-body" data-i18n="incoming_dm_body_placeholder">Message text...</div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <button type="button" id="btn-incoming-dm-chat" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 10px 14px; font-weight: 600; font-size: 14px; background: linear-gradient(135deg, #6366f1, #4f46e5); box-shadow: 0 2px 12px rgba(99, 102, 241, 0.45); border-radius: 8px;">
+            <span data-i18n="incoming_dm_goto_chat">💬 Open Direct Chat</span>
+          </button>
+          <button type="button" id="btn-incoming-dm-read" class="btn btn-secondary" style="width: 100%; justify-content: center; padding: 9px 14px; font-weight: 600; font-size: 13px; border-radius: 8px;">
+            <span data-i18n="incoming_dm_open_reader">✉️ Open in Reader</span>
+          </button>
+          <button type="button" id="btn-incoming-dm-later" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: center; opacity: 0.75; font-size: 12px; margin-top: 2px;">
+            <span data-i18n="incoming_dm_close_later">✕ Close (read later)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Call Peer Dialog -->
+  <div id="modal-call-peer" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-call">
+      <div class="modal-header">
+        <h3 data-i18n="call_peer_modal_title">📞 Voice Call</h3>
+        <button class="modal-close" data-close="modal-call-peer">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="call-target-info">
+          <div class="call-target-header">
+            <span data-i18n="label_peer">Peer:</span>
+            <span class="call-pqc-pill" data-i18n="call_e2e_badge">🔒 E2E Encrypted</span>
+          </div>
+          <div class="call-target-content">
+            <strong id="call-target-nick" class="call-peer-highlight" data-i18n="default_peer_nick">Peer</strong>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 14px;">
+          <label style="margin-bottom: 8px; display: block; font-weight: 600;"><span data-i18n="call_mode_label">Audio Connection Mode:</span></label>
+          <div class="call-mode-cards">
+            <div class="call-mode-card selected" id="call-card-relay" data-mode="relay">
+              <div class="call-mode-radio"></div>
+              <div class="call-mode-icon">🌐</div>
+              <div class="call-mode-details">
+                <div class="call-mode-title"><span data-i18n="call_mode_relay_title">1. Via Nostr Relays</span> <span class="mode-recommended-tag" id="relay-mode-tag"><span data-i18n="call_mode_recommended">Recommended (default)</span></span></div>
+                <div class="call-mode-desc"><span data-i18n="call_mode_relay_desc">100% connectivity across NAT and mobile internet (E2E)</span></div>
+              </div>
+            </div>
+
+            <div class="call-mode-card" id="call-card-direct" data-mode="direct">
+              <div class="call-mode-radio"></div>
+              <div class="call-mode-icon">⚡</div>
+              <div class="call-mode-details">
+                <div class="call-mode-title"><span data-i18n="call_mode_direct_title">2. Direct P2P (UDP)</span></div>
+                <div class="call-mode-desc"><span data-i18n="call_mode_direct_desc">Lowest latency without IP masking (Clearnet)</span></div>
+                <div id="call-p2p-tor-warning" class="call-tor-warning hidden" data-i18n="call_tor_udp_warning">⚠️ Direct UDP is unavailable when Tor is enabled</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-call-peer" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-start-call-confirm" class="btn btn-primary"><span data-i18n="call_start_btn">📞 Start Call</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Address Book (Contacts | Network Directory | Blacklist) -->
+  <div id="modal-address-book" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-hub">
+      <div class="modal-header">
+        <div class="modal-header-title-group">
+          <span>👤</span>
+          <h3 data-i18n="nav_contacts">Contacts</h3>
+          <span class="badge" id="contacts-count">0</span>
+        </div>
+        <button class="modal-close" data-close="modal-address-book">×</button>
+      </div>
+      <div class="modal-hub-tabs" role="tablist">
+        <button type="button" class="modal-hub-tab active" data-ab-tab="contacts" role="tab" aria-selected="true" data-i18n="ab_tab_contacts">My Contacts</button>
+        <button type="button" class="modal-hub-tab" id="btn-network-directory" data-ab-tab="directory" role="tab" aria-selected="false" data-i18n="nav_network_dir">Network Directory</button>
+        <button type="button" class="modal-hub-tab" id="btn-open-killlist" data-ab-tab="blacklist" role="tab" aria-selected="false">
+          <span data-i18n="dock_blacklist">Blacklist</span>
+          <span id="killlist-count" class="badge">0</span>
+        </button>
+      </div>
+      <div class="modal-body modal-hub-body">
+        <div class="modal-hub-toolbar">
+          <input type="text" id="contacts-search-input" class="form-input" data-i18n-placeholder="contacts_search_placeholder" placeholder="Search contact...">
+          <button type="button" id="btn-add-contact" class="btn btn-primary btn-sm" data-i18n="add_contact_btn">+ Add</button>
+        </div>
+        <div class="nav-list modal-hub-list" id="contacts-list">
+          <!-- Populated by renderContacts() -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="modal-address-book" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Secret Groups Directory -->
+  <div id="modal-groups-directory" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-hub">
+      <div class="modal-header">
+        <div class="modal-header-title-group">
+          <span>🔒</span>
+          <h3 data-i18n="nav_secret_groups">Secret Groups</h3>
+          <span class="badge" id="secret-groups-count">0</span>
+        </div>
+        <button class="modal-close" data-close="modal-groups-directory">×</button>
+      </div>
+      <div class="modal-body modal-hub-body">
+        <div class="modal-hub-toolbar">
+          <span class="text-muted" style="font-size: 12.5px;" data-i18n="sg_dir_hint">Select a secret group to open its chat, or create a new encrypted group.</span>
+          <button type="button" id="btn-create-secret-group" class="btn btn-primary btn-sm" data-i18n="sg_create_btn">+ New Group</button>
+        </div>
+        <div class="nav-list modal-hub-list" id="secret-groups-list">
+          <!-- Populated by renderSecretGroupsList() -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="modal-groups-directory" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Echo Conferences Directory -->
+  <div id="modal-conferences-directory" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-hub">
+      <div class="modal-header">
+        <div class="modal-header-title-group">
+          <span>#</span>
+          <h3 data-i18n="nav_areas">Echo Conferences</h3>
+          <span class="badge" id="areas-count">0</span>
+        </div>
+        <button class="modal-close" data-close="modal-conferences-directory">×</button>
+      </div>
+      <div class="modal-body modal-hub-body">
+        <div class="modal-hub-toolbar">
+          <span class="text-muted" style="font-size: 12.5px;" data-i18n="conf_dir_hint">Select an echo conference or NETMAIL to open threads, or create a new area.</span>
+          <button type="button" id="btn-create-area" class="btn btn-primary btn-sm" data-i18n="conf_create_btn">+ New Area</button>
+        </div>
+        <div class="nav-list modal-hub-list" id="areas-list">
+          <!-- Populated by renderAreas() -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="modal-conferences-directory" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Send Secret Network Invite in DM -->
+  <div id="modal-dm-secret-invite" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <h3>🔒 Invite to Secret Network</h3>
+        <button class="modal-close" data-close="modal-dm-secret-invite">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" style="font-size:12px;margin-bottom:10px;">Select a secret network to send an invitation (<code>voq://secret-net</code>) in this private chat:</p>
+        <div id="dm-secret-invite-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close="modal-dm-secret-invite">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Active Voice Call (Collapsible to bottom #minimized-call-bar) -->
+  <div id="modal-voice-call" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-call">
+      <div class="modal-header voice-call-modal-header">
+        <div class="call-pulse-badge">
+          <span class="pulse-ring"></span>
+          <span class="pulse-dot"></span>
+          <span class="call-live-text" data-i18n="call_live">VOICE CALL</span>
+        </div>
+        <div class="voice-call-header-actions">
+          <button type="button" id="btn-minimize-call" class="btn btn-secondary btn-xs" data-i18n-title="call_minimize" title="Minimize call">
+            <span>_</span>
+            <span data-i18n="call_minimize">Minimize</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="voice-call-bar" class="call-bar call-bar-modal-body">
+        <!-- Call Speakers Stage -->
+        <div class="call-speakers-stage">
+          <div id="speaker-me" class="speaker-pill" title="Microphone">
+            <div class="speaker-avatar-wrap">
+              <span class="speaker-avatar" id="speaker-me-avatar">👤</span>
+              <span class="speaker-mic-state" id="speaker-me-mic">🎙️</span>
+            </div>
+            <div class="speaker-info">
+              <div class="speaker-nick" id="speaker-me-nick" data-i18n="call_me">You</div>
+              <div class="speaker-status-label" id="speaker-me-status" data-i18n="call_listening">Listening</div>
+            </div>
+            <div class="speaker-voice-bars" id="speaker-me-bars">
+              <span class="vbar"></span><span class="vbar"></span><span class="vbar"></span><span class="vbar"></span>
+            </div>
+          </div>
+
+          <div class="call-audio-bridge" id="call-audio-bridge" title="Audio Bridge">
+            <div class="bridge-wave">
+              <span class="bwave-bar"></span><span class="bwave-bar"></span><span class="bwave-bar"></span><span class="bwave-bar"></span><span class="bwave-bar"></span>
+            </div>
+            <span class="bridge-icon" id="bridge-icon">⚡</span>
+          </div>
+
+          <div id="speaker-peer" class="speaker-pill" title="Peer">
+            <div class="speaker-avatar-wrap">
+              <span class="speaker-avatar" id="speaker-peer-avatar">👤</span>
+              <span class="speaker-sound-state" id="speaker-peer-sound">🔊</span>
+            </div>
+            <div class="speaker-info">
+              <div class="speaker-nick" id="speaker-peer-nick" data-i18n="call_peer">Peer</div>
+              <div class="speaker-status-label" id="speaker-peer-status" data-i18n="call_listening">Listening</div>
+            </div>
+            <div class="speaker-voice-bars" id="speaker-peer-bars">
+              <span class="vbar"></span><span class="vbar"></span><span class="vbar"></span><span class="vbar"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Call Status & Meta -->
+        <div class="call-bar-meta">
+          <div class="call-meta-top">
+            <span id="call-duration" class="call-timer">00:00</span>
+            <span id="call-mode-badge" class="call-mode-badge">⚡ P2P Direct</span>
+            <span id="call-codec-badge" class="call-codec-badge" title="Active audio codec">🎙️ Opus 32k</span>
+            <span id="call-pqc-badge" class="call-pqc-badge hidden" title="Post-Quantum Encryption">🔒 E2E</span>
+            <span id="call-echo-badge" class="call-echo-badge hidden" data-i18n="call_echo_badge">🎧 Echo Loop</span>
+          </div>
+          <div class="call-meta-bottom">
+            <span id="call-route-schema" class="call-route-schema" data-i18n-title="call_route" title="Traffic route"></span>
+            <button id="btn-cycle-relay" class="btn-cycle-relay hidden" data-i18n="call_switch_relay" data-i18n-title="call_switch_relay" title="Switch relay">🔄 Switch relay</button>
+          </div>
+        </div>
+
+        <!-- ASCII Video Stage (embedded above call controls) -->
+        <div id="ascii-video-overlay" class="ascii-video-overlay hidden">
+          <div id="ascii-video-title" class="ascii-video-title">MATRIX VIEW · E2E</div>
+          <div class="ascii-video-stack">
+            <canvas id="ascii-matrix-rain" class="ascii-matrix-rain" width="660" height="336"></canvas>
+            <pre id="ascii-frame-a" class="ascii-frame layer front"></pre>
+            <pre id="ascii-frame-b" class="ascii-frame layer back"></pre>
+          </div>
+          <pre id="ascii-self" class="ascii-self" title="Self preview"></pre>
+        </div>
+
+        <!-- Call Controls -->
+        <div class="call-controls">
+          <button id="btn-mute" class="btn-call-ctrl btn-call-mute" data-i18n-title="call_mute" title="Mute / Unmute">
+            <span id="mute-icon">🎙️</span>
+            <span id="mute-text">Mute</span>
+          </button>
+          <button id="btn-scrambler" class="btn-call-ctrl btn-call-scrambler" data-i18n-title="call_voice_scrambler" title="Scrambler">
+            <span id="scrambler-icon">🎭</span>
+            <span id="scrambler-text" data-i18n="call_voice_normal">Voice: Normal</span>
+          </button>
+          <button id="btn-toggle-codec" class="btn-call-ctrl btn-toggle-codec" title="Toggle Codec2 vocoder (1200 bps)">📻 Codec2</button>
+          <button id="btn-ascii-video" class="btn-call-ctrl btn-ascii-cam" title="Matrix View (Camera)" aria-label="Matrix View">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 7l-7 5 7 5V7z"></path>
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+            </svg>
+          </button>
+          <button id="btn-hangup" class="btn-call-ctrl btn-call-hangup" data-i18n-title="call_hangup" title="Hang up">
+            <span>🔴</span>
+            <span class="btn-label" data-i18n="call_hangup">Hang up</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Create Secret Group -->
+  <div id="modal-create-secret-group" class="modal-overlay hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 data-i18n="create_sg_title">🔒 New Secret Group</h3>
+        <button class="modal-close" data-close="modal-create-secret-group">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" style="font-size: 12px; margin-bottom: 12px;" data-i18n="create_sg_desc">
+          A group is created with a 256-bit master key. Relays use blind epochs with daily topic rotation. No traces in the social graph.
+        </p>
+        <div class="form-group">
+          <label for="create-sg-title" data-i18n="create_sg_label">Group Name</label>
+          <input type="text" id="create-sg-title" class="form-input" data-i18n-placeholder="create_sg_title_ph" placeholder="Team Alpha" maxlength="64">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-create-secret-group" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-submit-create-sg" class="btn btn-primary" data-i18n="create_sg_btn">🔒 Create</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Secret Group Members & Roles -->
+  <div id="modal-sg-members" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">👥</span>
+          <h3 id="sg-members-modal-title">Members &amp; Roles</h3>
+        </div>
+        <button class="modal-close" data-close="modal-sg-members">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="sg-members-rules-info" class="text-muted" style="font-size: 12px; margin-bottom: 10px;"></div>
+        <div id="sg-members-list-container" style="display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="sg-members-btn-invite" class="btn btn-primary hidden">➕ Invite Member</button>
+        <button class="btn btn-secondary" data-close="modal-sg-members" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Invite to Secret Group -->
+  <div id="modal-invite-secret-group" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">✉️</span>
+          <h3 data-i18n="invite_sg_title">Invite to Secret Group</h3>
+        </div>
+        <button class="modal-close" data-close="modal-invite-secret-group">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted" style="font-size: 12px; margin-bottom: 12px; line-height: 1.4;" data-i18n="invite_sg_desc">
+          The group master key will be encrypted for the recipient and sent via NIP-59 Gift Wrap. Relays will only see ephemeral noise.
+        </p>
+        
+        <div class="form-group" style="margin-bottom: 10px;">
+          <label for="invite-sg-search-input" style="font-size: 12px; font-weight: 600; margin-bottom: 6px; display: block;" data-i18n="invite_sg_search_label">
+            Search contact or enter public key (npub):
+          </label>
+          <div style="position: relative; display: flex; align-items: center;">
+            <input type="text" id="invite-sg-search-input" class="form-input" data-i18n-placeholder="invite_sg_placeholder" placeholder="🔍 Enter nickname or paste npub1..." autocomplete="off" style="padding-right: 32px;" />
+            <button type="button" id="invite-sg-clear-search" class="btn-icon hidden" style="position: absolute; right: 8px; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 14px;" data-i18n-title="search_clear" title="Clear search">✕</button>
+          </div>
+        </div>
+
+        <div id="invite-sg-selected-preview" class="invite-sg-selected-preview hidden" style="margin-bottom: 10px; padding: 8px 12px; border-radius: 6px; background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.35); display: flex; justify-content: space-between; align-items: center;">
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 11px; color: var(--color-gold); font-weight: bold; text-transform: uppercase;" data-i18n="invite_sg_selected_label">Selected Recipient:</div>
+            <div style="font-size: 13px; font-weight: bold; color: var(--text-main); margin-top: 2px;" id="invite-sg-selected-nick" data-i18n="default_peer_nick">Peer</div>
+            <div style="font-size: 11px; font-family: monospace; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="invite-sg-selected-key">npub1...</div>
+          </div>
+          <button type="button" id="invite-sg-btn-clear-selection" class="btn btn-secondary btn-xs" style="margin-left: 8px; padding: 2px 8px; font-size: 11px;" data-i18n="invite_sg_clear_btn">✕ Cancel</button>
+        </div>
+
+        <div class="form-group">
+          <label style="font-size: 12px; font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between;">
+            <span data-i18n="invite_sg_list_label">Contacts and matches:</span>
+            <span id="invite-sg-count" class="text-muted" style="font-size: 11px;" data-i18n="contacts_zero">0 contacts</span>
+          </label>
+          <div id="invite-sg-list-container" class="invite-sg-list" style="max-height: 230px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(0, 0, 0, 0.25); padding: 6px; display: flex; flex-direction: column; gap: 4px;">
+            <!-- Populated dynamically by app.js -->
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modal-invite-secret-group" data-i18n="btn_cancel">Cancel</button>
+        <button id="btn-submit-invite-sg" class="btn btn-primary" disabled data-i18n="invite_sg_submit_btn">✉️ Send Invitation</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: File Manager -->
+  <div id="modal-file-manager" class="modal-overlay hidden">
+    <div class="modal-dialog modal-dialog-lg file-manager-modal" style="z-index: 99991 !important; position: relative;">
+      <div class="modal-header">
+        <h3 data-i18n="fm_title">📁 File Manager (Select Attachment)</h3>
+        <button class="modal-close" data-close="modal-file-manager">×</button>
+      </div>
+      <div class="modal-body fm-modal-body">
+        <!-- Quick locations bar -->
+        <div class="fm-quick-bar" id="fm-quick-bar"></div>
+
+        <!-- Path navigation bar -->
+        <div class="fm-nav-bar">
+          <button type="button" id="fm-btn-up" class="btn btn-secondary btn-sm" data-i18n="fm_up_btn" data-i18n-title="fm_up_btn" title="Up (..)">⬆ Up</button>
+          <input type="text" id="fm-path-input" class="form-input fm-path-input" data-i18n-placeholder="fm_path_placeholder" placeholder="/path/to/folder" />
+          <button type="button" id="fm-btn-go" class="btn btn-secondary btn-sm" data-i18n="fm_go_btn">Go</button>
+        </div>
+
+        <!-- Split View: File List on left, Preview on right -->
+        <div class="fm-split-view">
+          <div class="fm-list-pane">
+            <div class="fm-table-header">
+              <span class="fm-col-icon"></span>
+              <span class="fm-col-name" data-i18n="fm_col_name">Filename</span>
+              <span class="fm-col-size" data-i18n="fm_col_size">Size</span>
+              <span class="fm-col-date" data-i18n="fm_col_date">Modified</span>
+            </div>
+            <div class="fm-items-list" id="fm-items-list">
+              <!-- rendered file and folder items -->
+            </div>
+          </div>
+          <div class="fm-preview-pane">
+            <div class="fm-preview-empty" id="fm-preview-empty">
+              <span data-i18n="fm_select_hint">Select a file to preview</span>
+            </div>
+            <div class="fm-preview-box hidden" id="fm-preview-box">
+              <div class="fm-preview-visual" id="fm-preview-visual">
+                <img id="fm-preview-img" class="fm-preview-img hidden" src="" alt="Thumbnail" data-i18n-alt="thumbnail_alt" />
+                <div id="fm-preview-icon" class="fm-preview-icon">📄</div>
+              </div>
+              <div class="fm-preview-meta">
+                <div id="fm-preview-name" class="fm-preview-name">file.jpg</div>
+                <div id="fm-preview-type" class="fm-preview-type text-muted" data-i18n="file_type_image">Image</div>
+                <div id="fm-preview-size" class="fm-preview-size text-muted">1.2 MB</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer fm-modal-footer">
+        <div class="fm-footer-left">
+          <button type="button" id="fm-btn-clear" class="btn btn-secondary" data-i18n="fm_clear_btn">✖ Clear / No attachment</button>
+        </div>
+        <div class="fm-footer-right">
+          <button class="btn btn-secondary" data-close="modal-file-manager" data-i18n="btn_cancel">Cancel</button>
+          <button type="button" id="fm-btn-select" class="btn btn-primary" disabled data-i18n="fm_attach_btn">📎 Attach File</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Network Key / Secret Ecosystem Switcher -->
+  <div id="modal-network" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 520px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">🔒</span>
+          <h3 data-i18n="net_modal_title">Secret Ecosystems & Networks</h3>
+        </div>
+        <button class="modal-close" data-close="modal-network">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="network-relay-status-box" class="network-relay-status-box">
+          <span id="network-modal-relay-dot" class="status-dot offline"></span>
+          <span id="network-modal-relay-text" data-i18n="relays_status">0/0 relays</span>
+        </div>
+        <p class="text-muted" style="margin-bottom: 10px; font-size: 13px; line-height: 1.4;" data-i18n="private_network_desc">
+          A private network creates an isolated encrypted space. Messages are only visible to those who know the network key.
+        </p>
+
+        <div class="form-group" style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 12px;">
+          <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px; color: var(--text-primary);" data-i18n="net_connect_section">
+            ➕ Connect / Create Secret Network:
+          </div>
+          <div style="margin-bottom: 8px;">
+            <label for="net-name-input" style="font-size: 12px; margin-bottom: 4px; display: block;" data-i18n="net_name_lbl">1. Network Name (up to 32 chars):</label>
+            <input type="text" id="net-name-input" class="form-input" maxlength="32" data-i18n-placeholder="net_name_ph" placeholder="e.g. Team Alpha, Lab..." />
+          </div>
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <label for="net-key-input" style="font-size: 12px; margin: 0;" data-i18n="net_key_lbl">2. Secret Key / Password (Secret Key):</label>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" id="btn-scan-net-qr" class="btn btn-secondary btn-xs" style="font-size: 11px; padding: 2px 7px;" title="Scan network QR code from camera or file" data-i18n-title="scan_qr_btn">
+                  <span data-i18n="scan_qr_btn">📷 Scan QR</span>
+                </button>
+                <button type="button" id="btn-gen-net-key" class="btn btn-secondary btn-xs" style="font-size: 11px; padding: 2px 7px;" title="Generate random 64-character key" data-i18n-title="gen_key_btn">
+                  <span data-i18n="gen_key_btn">🎲 Generate Key</span>
+                </button>
+              </div>
+            </div>
+            <div style="position: relative; display: flex; align-items: center;">
+              <input type="password" id="net-key-input" class="form-input" style="flex: 1; padding-right: 38px; font-family: monospace;" data-i18n-placeholder="net_key_ph" placeholder="e.g. squad_alpha_secret_998" />
+              <button type="button" id="btn-toggle-net-key-visibility" class="btn-icon" style="position: absolute; right: 6px; background: none; border: none; cursor: pointer; font-size: 16px;" data-i18n-title="view_key" title="Toggle key visibility">👁</button>
+            </div>
+          </div>
+          <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+            <button type="button" id="btn-net-apply" class="btn btn-primary btn-sm" data-i18n="net_connect_btn">🔐 Connect</button>
+          </div>
+        </div>
+
+        <div id="networks-saved-container" class="form-group" style="margin-top: 14px;">
+          <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span style="font-weight: 600; font-size: 13px;" data-i18n="net_saved_section">Your Saved Networks:</span>
+            <span class="text-muted" style="font-size: 11px;" data-i18n="net_saved_hint">Click — switch, ✕ — remove</span>
+          </label>
+          <div id="networks-saved-list" class="networks-saved-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+        <button type="button" id="btn-net-reset-default" class="btn btn-secondary btn-sm" data-i18n-title="net_reset_title" title="Reset to global default">
+          🌐 Nostr BBS Global
+        </button>
+        <button class="btn btn-secondary" data-close="modal-network" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Accounts Manager / Profile Switcher / Create Profile (2-Step Flow) -->
+  <div id="modal-accounts" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 580px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 20px;" id="accounts-modal-icon">🌐</span>
+          <h3 id="accounts-modal-title" data-i18n="startup_net_title">Nostr BBS Network Selection</h3>
+        </div>
+        <button class="modal-close" id="btn-close-modal-accounts" data-close="modal-accounts">×</button>
+      </div>
+      <div class="modal-body">
+        <!-- STEP 1: Network Selection Screen -->
+        <div id="step-network-selection">
+          <p class="text-muted" style="margin-bottom: 12px; font-size: 13px; line-height: 1.4;" data-i18n="startup_net_select_desc">
+            Select a network to join or enter a key to connect to another private network:
+          </p>
+
+          <div id="startup-networks-list" class="networks-saved-list" style="margin-bottom: 16px; max-height: 220px; overflow-y: auto;">
+            <!-- Populated dynamically: Nostr BBS default card + saved networks -->
+          </div>
+
+          <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px;">
+            <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px; color: var(--text-primary);" data-i18n="startup_net_enter_key">
+              ➕ Enter key and connect to another network:
+            </div>
+            <div style="margin-bottom: 8px;">
+              <label for="startup-net-name-input" style="font-size: 12px; margin-bottom: 4px; display: block;" data-i18n="startup_net_name_label">Network name (for you):</label>
+              <input type="text" id="startup-net-name-input" class="form-input" maxlength="32" data-i18n-placeholder="startup_net_name_ph" placeholder="e.g. Team Alpha, Lab..." />
+            </div>
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <label for="startup-net-key-input" style="font-size: 12px; margin: 0;"><span data-i18n="startup_net_key_label">Network Secret Key:</span></label>
+              <div style="display: flex; gap: 6px;">
+                <button type="button" id="btn-scan-startup-net-qr" class="btn btn-secondary btn-xs" style="font-size: 11px; padding: 2px 7px;" data-i18n-title="scan_qr_btn" title="Scan network QR code from camera or file">
+                  <span data-i18n="scan_qr_btn">📷 Scan QR</span>
+                </button>
+                <button type="button" id="btn-gen-startup-net-key" class="btn btn-secondary btn-xs" style="font-size: 11px; padding: 2px 7px;" data-i18n-title="gen_key_btn" title="Generate random 64-character key">
+                  <span data-i18n="gen_key_btn">🎲 Generate Key</span>
+                </button>
+              </div>
+              </div>
+              <div style="position: relative; display: flex; align-items: center;">
+                <input type="password" id="startup-net-key-input" class="form-input" style="flex: 1; padding-right: 38px; font-family: monospace;" data-i18n-placeholder="startup_net_key_ph" placeholder="e.g. alpha_squad_pass_998" />
+                <button type="button" id="btn-toggle-startup-net-key" class="btn-icon" style="position: absolute; right: 6px; background: none; border: none; cursor: pointer; font-size: 16px;" data-i18n-title="view_key" title="Toggle key visibility">👁</button>
+              </div>
+            </div>
+            <div style="margin-top: 10px; display: flex; justify-content: flex-end;">
+              <button type="button" id="btn-startup-net-connect" class="btn btn-primary btn-sm">
+                <span data-i18n="startup_connect_btn">🔐 Connect & Continue ▶</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- STEP 2: Account / Profile Selection Screen -->
+        <div id="step-account-selection" class="hidden">
+          <!-- Step 2 Top Bar with Back button and chosen Network Badge -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding: 8px 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 6px;">
+            <button type="button" id="btn-acc-back-to-nets" class="btn btn-secondary btn-sm" style="font-size: 12px; padding: 4px 8px;">
+              <span data-i18n="startup_back_net_btn">◀ Switch Network</span>
+            </button>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <span class="text-muted" style="font-size: 11px;" data-i18n="startup_net_badge_lbl">Network:</span>
+              <span id="acc-chosen-net-badge" class="badge" style="background: rgba(234, 179, 8, 0.15); color: var(--color-gold); font-size: 12px; font-weight: bold;">
+                🌐 Nostr BBS
+              </span>
+            </div>
+          </div>
+
+          <div class="account-tabs">
+            <button type="button" id="tab-btn-my-accounts" class="account-tab active"><span data-i18n="accounts_my_tab">My Accounts</span></button>
+            <button type="button" id="tab-btn-create-account" class="account-tab"><span data-i18n="accounts_create_tab">✨ Create New</span></button>
+          </div>
+
+          <!-- Tab 1: Existing Accounts List -->
+          <div id="tab-content-accounts" class="account-tab-content">
+            <div style="display: flex; gap: 8px; margin-bottom: 12px; align-items: center;">
+              <input type="text" id="acc-search-input" class="form-input" style="flex: 1; padding: 6px 10px; font-size: 13px;" data-i18n-placeholder="accounts_search_placeholder" placeholder="🔍 Search by nickname or npub..." />
+              <select id="acc-net-filter" class="form-input" style="width: auto; min-width: 140px; padding: 6px 10px; font-size: 13px;">
+                <option value="active" selected data-i18n="accounts_filter_active">Selected network</option>
+                <option value="all" data-i18n="accounts_filter_all">All networks</option>
+              </select>
+            </div>
+            <div id="accounts-list-container" class="accounts-list-container">
+              <!-- Populated dynamically -->
+              <div class="empty-state" data-i18n="accounts_loading">Loading accounts...</div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Create New Profile Form (Nickname ONLY) -->
+          <div id="tab-content-create-account" class="account-tab-content hidden">
+            <div class="form-group">
+              <label for="acc-nick-input" data-i18n="accounts_nick_label">Desired nickname:</label>
+              <input type="text" id="acc-nick-input" class="form-input" data-i18n-placeholder="accounts_nick_placeholder" placeholder="Your nickname..." />
+              <div id="acc-nick-validation-msg" class="validation-msg hidden"></div>
+            </div>
+
+            <div id="acc-discovered-users-section" class="form-group hidden" style="margin-top: 14px;">
+              <label style="font-size: 12px; color: var(--color-gold); font-weight: bold;">
+                <span data-i18n="accounts_discovered_members">👥 Registered Nostr BBS Members</span> (<span id="acc-discovered-count">0</span>):
+              </label>
+              <div id="acc-discovered-users-list" class="discovered-users-scroll" style="max-height: 140px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; padding: 6px; background: rgba(0, 0, 0, 0.2); display: flex; flex-direction: column; gap: 4px; margin-top: 4px;">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+
+            <div style="margin-top: 14px;">
+              <button type="button" id="btn-create-account-confirm" class="btn btn-primary full-width">
+                <span data-i18n="accounts_submit_create">✨ Create Profile & Sign In</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" id="modal-accounts-footer" style="display: flex; justify-content: flex-end;">
+        <button class="btn btn-secondary" id="btn-cancel-modal-accounts" data-close="modal-accounts" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Kill-list / Blacklist / Moderation -->
+  <div id="modal-kill-list" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 580px;">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">🚫</span>
+          <h3 id="killlist-modal-title" data-i18n="killlist_modal_title">Blacklist (Kill-file)</h3>
+        </div>
+        <button class="modal-close" data-close="modal-kill-list">×</button>
+      </div>
+      <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-surface); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color);">
+          <div>
+            <div style="font-weight: 600; font-size: 13px;" data-i18n="killlist_mod_bans_title">Moderator bans in echo conferences</div>
+            <div class="text-muted" style="font-size: 11px;" data-i18n="killlist_mod_bans_desc">Hide authors banned by the echo conference moderator</div>
+          </div>
+          <input type="checkbox" id="chk-apply-mod-bans" checked style="cursor: pointer; width: 18px; height: 18px;">
+        </div>
+
+        <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); margin-top: 4px;">
+          <span data-i18n="killlist_blocked_authors">Blocked authors:</span>
+        </div>
+
+        <div id="killlist-container" style="max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
+          <!-- Populated dynamically -->
+          <div class="empty-state" data-i18n="killlist_empty">Blacklist is empty</div>
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border-color);">
+          <input type="text" id="killlist-input-pk" class="form-input" data-i18n-placeholder="killlist_input_placeholder" placeholder="npub1... or hex key" style="flex: 1; font-size: 12px; font-family: var(--font-mono);">
+          <button type="button" id="killlist-btn-add" class="btn btn-secondary btn-sm" style="white-space: nowrap;"><span data-i18n="killlist_add_btn">🚫 Block Author</span></button>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end;">
+        <button class="btn btn-secondary" data-close="modal-kill-list" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Universal In-App Confirmation Modal -->
+  <div id="modal-confirm" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3 id="confirm-title" style="display: flex; align-items: center; gap: 8px;" data-i18n="confirm_title">🗑️ Confirmation</h3>
+        <button class="modal-close" id="confirm-btn-close">×</button>
+      </div>
+      <div class="modal-body" style="padding: 18px 20px;">
+        <p id="confirm-message" style="font-size: 14px; line-height: 1.5; color: var(--text-main); margin: 0;"></p>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px;">
+        <button type="button" id="confirm-btn-cancel" class="btn btn-secondary" data-i18n="btn_cancel">Cancel</button>
+        <button type="button" id="confirm-btn-ok" class="btn btn-danger" data-i18n="confirm_delete_btn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: External Link Confirmation -->
+  <div id="modal-link-confirm" class="modal-overlay hidden">
+    <div class="modal-dialog link-confirm-dialog" style="max-width: 520px; border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; background: #0f172a; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(234, 179, 8, 0.15), rgba(30, 41, 59, 0.95)); border-bottom: 1px solid var(--border-color); padding: 12px 16px;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 18px;">🌐</span>
+          <h3 style="margin: 0; color: #f8fafc; font-size: 16px; font-weight: 700;" data-i18n="external_link_title">Open External Link</h3>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-link-confirm">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <div id="link-confirm-warning-banner" class="hidden" style="background: rgba(239, 68, 68, 0.18); border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #fca5a5; display: flex; align-items: center; gap: 8px;">
+          <span style="font-size: 16px;">🚫</span>
+          <span id="link-confirm-warning-text" style="font-weight: 600;" data-i18n="external_link_warning">Warning: external link</span>
+        </div>
+
+        <div style="font-size: 13px; color: #94a3b8; line-height: 1.45;">
+          <span data-i18n="external_link_desc">You are about to open a link in your system browser outside the Nostr network. This may reveal your IP address to the website or ISP.</span>
+        </div>
+
+        <div style="background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span style="font-size: 11px; color: #94a3b8; font-weight: 600; letter-spacing: 0.5px;"><span data-i18n="external_link_url_label">LINK URL:</span></span>
+            <button type="button" id="btn-copy-external-url" class="btn btn-secondary btn-xs" style="font-size: 11px; padding: 2px 7px;" data-i18n="btn_copy">📋 Copy</button>
+          </div>
+          <div id="link-confirm-url" style="font-family: var(--font-mono, monospace); font-size: 13px; color: var(--gold-primary, #eab308); word-break: break-all; max-height: 100px; overflow-y: auto; user-select: text;">
+            https://...
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: rgba(0, 0, 0, 0.25); border-top: 1px solid var(--border-color);">
+        <button type="button" id="btn-block-external-link" class="btn btn-danger" style="display: flex; align-items: center; gap: 6px; font-weight: 600;" data-i18n="external_link_block_btn">
+          🚫 Block
+        </button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btn-cancel-external-link" class="btn btn-secondary" data-i18n="btn_cancel">Cancel</button>
+          <button type="button" id="btn-proceed-external-link" class="btn btn-primary" style="display: flex; align-items: center; gap: 6px; font-weight: 600;" data-i18n="external_link_proceed_btn">
+            🌐 Proceed
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Camera & Video Recorder -->
+  <div id="modal-camera-recorder" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 580px; z-index: 99996 !important; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px; padding: 0; overflow: hidden;">
+      <div class="modal-header" style="padding: 12px 16px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <h3 style="margin: 0; font-size: 15px; color: var(--gold-primary);" data-i18n="camera_modal_title">🎥 Camera & Video Recording</h3>
+        </div>
+        <button class="modal-close" data-close="modal-camera-recorder" style="background: none; border: none; font-size: 20px; color: var(--text-muted); cursor: pointer;">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <!-- Mode Switch: Video vs Photo -->
+        <div style="display: flex; gap: 8px; background: rgba(0,0,0,0.3); padding: 4px; border-radius: 8px; border: 1px solid var(--border-color);">
+          <button type="button" id="cam-mode-video" class="btn btn-sm btn-primary" style="flex: 1;" data-i18n="camera_tab_video">🎥 Video Recording</button>
+          <button type="button" id="cam-mode-photo" class="btn btn-sm btn-secondary" style="flex: 1;" data-i18n="camera_tab_photo">📸 Photo</button>
+        </div>
+
+        <!-- Video Viewport / Preview Box -->
+        <div style="position: relative; width: 100%; height: 320px; background: #000; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,0.1);">
+          <video id="cam-stream-video" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+          <video id="cam-playback-video" controls playsinline style="width: 100%; height: 100%; object-fit: contain; display: none;"></video>
+          <img id="cam-photo-preview" style="width: 100%; height: 100%; object-fit: contain; display: none;" />
+          
+          <!-- Recording Overlay / Timer -->
+          <div id="cam-recording-badge" class="hidden" style="position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 6px; background: rgba(239, 68, 68, 0.9); padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; color: #fff;">
+            <span style="display: inline-block; width: 8px; height: 8px; background: #fff; border-radius: 50%;"></span>
+            <span id="cam-recording-timer">REC 00:00</span>
+          </div>
+        </div>
+
+        <!-- Status & Tip -->
+        <div id="cam-status-tip" style="font-size: 11px; color: var(--text-muted); font-family: monospace;" data-i18n="camera_ready">Camera ready to record.</div>
+
+        <!-- Controls Bar -->
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+          <div id="cam-live-controls" style="display: flex; gap: 8px; width: 100%;">
+            <button type="button" id="btn-cam-record-start" class="btn btn-primary" style="flex: 1; background: #ef4444; border-color: #dc2626;"><span data-i18n="camera_start_record">🔴 Start Recording</span></button>
+            <button type="button" id="btn-cam-record-stop" class="btn btn-primary hidden" style="flex: 1; background: #3b82f6; border-color: #2563eb;"><span data-i18n="camera_stop_record">⏹️ Stop Recording</span></button>
+            <button type="button" id="btn-cam-take-photo" class="btn btn-primary hidden" style="flex: 1;"><span data-i18n="camera_take_photo">📸 Take Photo</span></button>
+          </div>
+          
+          <!-- Result Actions -->
+          <div id="cam-result-controls" class="hidden" style="display: flex; gap: 8px; width: 100%;">
+            <button type="button" id="btn-cam-retake" class="btn btn-secondary" style="flex: 1;"><span data-i18n="camera_retake">🔄 Retake</span></button>
+            <button type="button" id="btn-cam-accept" class="btn btn-primary" style="flex: 2; background: #10b981; border-color: #059669;"><span data-i18n="camera_accept">✅ Attach to Message</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Info / Unknown Peer Action Modal -->
+  <div id="modal-user-info" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3 id="user-info-title">👤 User</h3>
+        <button class="modal-close" id="user-info-btn-close">×</button>
+      </div>
+      <div class="modal-body" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">
+        <button type="button" id="user-info-btn-chat" class="btn btn-primary full-width" data-i18n="user_info_chat_btn">💬 Write in Chat</button>
+        <button type="button" id="user-info-btn-add" class="btn btn-secondary full-width" data-i18n="btn_add_contact">➕ Add Contact</button>
+        <button type="button" id="user-info-btn-share" class="btn btn-secondary full-width" style="display: inline-flex; align-items: center; justify-content: center; gap: 6px;" data-i18n-title="deeplink_share_btn" title="Share Link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span data-i18n="deeplink_share_btn">Share Link</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Universal In-App Alert Modal -->
+  <div id="modal-alert" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 440px; max-height: 85vh; display: flex; flex-direction: column;">
+      <div class="modal-header" style="flex-shrink: 0;">
+        <h3 id="alert-title" style="display: flex; align-items: center; gap: 8px;" data-i18n="alert_title">ℹ️ Message</h3>
+        <button class="modal-close" id="alert-btn-close">×</button>
+      </div>
+      <div class="modal-body" style="padding: 18px 20px; max-height: 60vh; overflow-y: auto; flex: 1 1 auto;">
+        <p id="alert-message" style="font-size: 14px; line-height: 1.5; color: var(--text-main); margin: 0; white-space: pre-line; word-break: break-word;"></p>
+      </div>
+      <div class="modal-footer" style="display: flex; justify-content: flex-end; flex-shrink: 0;">
+        <button type="button" id="alert-btn-ok" class="btn btn-primary" data-i18n="alert_ok_btn">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Database Key Mismatch / Recovery Choice Modal -->
+  <div id="modal-db-key-mismatch" class="modal-overlay hidden">
+    <div class="modal-dialog" style="max-width: 520px; border: 1px solid rgba(239, 68, 68, 0.4); box-shadow: 0 0 30px rgba(239, 68, 68, 0.25);">
+      <div class="modal-header" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(15, 23, 42, 0.95)); border-bottom: 1px solid rgba(239, 68, 68, 0.3);">
+        <h3 style="display: flex; align-items: center; gap: 8px; color: #f87171; margin: 0; font-size: 16px;">
+          <span>⚠️</span> <span>Database Encryption Key Mismatch</span>
+        </h3>
+        <button class="modal-close" id="db-mismatch-btn-close">×</button>
+      </div>
+      <div class="modal-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <p style="font-size: 13px; line-height: 1.5; color: var(--text-main); margin: 0;">
+          The local profile database cannot be unlocked with the current master key. This can happen if the key file was modified, moved, or if the database is from another device.
+        </p>
+        <div id="db-mismatch-details" style="font-family: monospace; font-size: 11px; padding: 10px; border-radius: 6px; background: rgba(0,0,0,0.4); border: 1px solid rgba(239,68,68,0.25); color: #fca5a5; word-break: break-all; max-height: 100px; overflow-y: auto;"></div>
+        <p style="font-size: 12.5px; line-height: 1.4; color: var(--text-muted, #94a3b8); margin: 0;">
+          Please select how you want to proceed. No data will be modified without your explicit choice:
+        </p>
+      </div>
+      <div class="modal-footer" style="display: flex; flex-direction: column; gap: 8px; padding: 14px 20px; border-top: 1px solid rgba(255,255,255,0.08);">
+        <button type="button" id="db-mismatch-btn-recreate" class="btn" style="background: #dc2626; color: white; border: none; font-weight: 600; padding: 8px 14px; border-radius: 6px; width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between;">
+          <span>🔄 Delete & Recreate Database</span>
+          <span style="font-size: 11px; opacity: 0.8; font-weight: normal;">(Preserves profile & contacts)</span>
+        </button>
+        <button type="button" id="db-mismatch-btn-genkey" class="btn" style="background: #334155; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.15); font-weight: 600; padding: 8px 14px; border-radius: 6px; width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between;">
+          <span>🔑 Generate New Master Key</span>
+          <span style="font-size: 11px; opacity: 0.8; font-weight: normal;">(Fresh key & clean start)</span>
+        </button>
+        <button type="button" id="db-mismatch-btn-cancel" class="btn btn-secondary btn-sm" style="align-self: flex-end; margin-top: 4px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Global Active Transfer Floating Bar -->
+  <div id="global-active-transfer-bar" class="global-transfer-floating-bar hidden">
+    <div class="global-transfer-floating-content">
+      <div class="global-transfer-title-row">
+        <span class="global-transfer-icon">⚡</span>
+        <span id="global-transfer-filename" class="global-transfer-filename" data-i18n="file_transferring">Transferring file...</span>
+        <span id="global-transfer-speed" class="global-transfer-speed">0 KB/s</span>
+        <span id="global-transfer-percent" class="global-transfer-percent">0%</span>
+        <button type="button" id="global-btn-cancel-transfer" class="btn-badge-clear" title="Cancel transfer" data-i18n-title="cancel_transfer_title">✕</button>
+      </div>
+      <div class="active-transfer-progress-track">
+        <div id="global-transfer-progress-fill" class="active-transfer-progress-fill" style="width: 0%;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Profile Loading Screen / Connecting to Nostr BBS -->
+  <div id="modal-profile-loading" class="modal-overlay hidden">
+    <div class="modal-dialog profile-loading-dialog">
+      <div class="profile-loading-spinner"></div>
+      <h3 id="profile-loading-title" style="margin: 0 0 8px 0; color: #f8fafc; font-size: 17px; font-weight: 700;" data-i18n="profile_loading_title">Logging into profile</h3>
+      <p id="profile-loading-status" style="margin: 0; color: #94a3b8; font-size: 13px; line-height: 1.5;" data-i18n="profile_loading_desc">Loading profile and connecting to Nostr BBS network...</p>
+    </div>
+  </div>
+
+  <!-- Modal: QR Code Dialog -->
+  <div id="modal-qr-code" class="modal-overlay hidden">
+    <div class="modal-dialog qr-modal-dialog" style="max-width: 380px; text-align: center;">
+      <div class="modal-header">
+        <h3 id="qr-modal-title" style="display: flex; align-items: center; gap: 8px;" data-i18n="qr_modal_title">📱 Profile QR Code</h3>
+        <button class="modal-close" data-close="modal-qr-code">×</button>
+      </div>
+      <div class="modal-body qr-modal-body" style="display: flex; flex-direction: column; align-items: center; padding: 20px;">
+        <div id="qr-user-nick" style="font-weight: 700; font-size: 16px; margin-bottom: 12px; color: var(--gold-primary, #eab308);" data-i18n="user_default">User</div>
+        <div class="qr-scheme-badge" style="display: none; font-size: 11px; padding: 2px 8px; border-radius: 4px; background: rgba(234, 179, 8, 0.15); color: #fbbf24; border: 1px solid rgba(234, 179, 8, 0.3); margin-bottom: 14px; font-family: monospace;">voq: URI</div>
+        <div id="qr-code-canvas-container" class="qr-canvas-wrap" style="background: #ffffff; padding: 12px; border-radius: 12px; border: 2px solid rgba(234, 179, 8, 0.5); box-shadow: 0 0 24px rgba(234, 179, 8, 0.25); margin-bottom: 14px; display: inline-flex; align-items: center; justify-content: center;">
+          <!-- SVG or Canvas generated by qrcode.js -->
+        </div>
+        <div id="qr-modal-uri" style="display: none; font-family: monospace; font-size: 11px; color: #94a3b8; word-break: break-all; max-width: 100%; margin-bottom: 12px; padding: 8px 10px; background: rgba(0,0,0,0.35); border-radius: 6px; border: 1px solid rgba(255,255,255,0.06); user-select: all; cursor: pointer;" title="Click to copy" data-i18n-title="click_to_copy_title"></div>
+        <div style="font-size: 11.5px; color: #64748b; line-height: 1.4;">
+          <span data-i18n="qr_scan_desc">Scan with smartphone camera in VOQ to add to contacts instantly.</span>
+        </div>
+      </div>
+      <div class="modal-footer" style="display: flex; gap: 8px; justify-content: center;">
+        <button type="button" id="btn-share-qr-uri" class="btn btn-primary" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;" data-i18n-title="deeplink_share_btn" title="Share Link" aria-label="Share Link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span data-i18n="deeplink_share_btn">Share Link</span>
+        </button>
+        <button type="button" id="btn-copy-qr-uri" class="btn btn-primary" style="flex: 1; display: none;"><span data-i18n="qr_copy_uri_btn">📋 Copy URI</span></button>
+        <button type="button" class="btn btn-secondary" data-close="modal-qr-code" data-i18n="btn_close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Universal Notification Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Forward Echo to DM Recipient Picker Modal (direct child of body per modal stacking hierarchy) -->
+  <div id="modal-forward-recipient" class="modal-overlay hidden">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3 data-i18n="forward_pick_recipient">Forward to...</h3>
+        <button type="button" id="btn-close-forward-modal" class="btn-icon" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" id="forward-recipient-search" class="form-input" data-i18n-placeholder="search_placeholder" placeholder="Search contacts..." autocomplete="off" />
+        <div id="forward-recipient-list" class="forward-recipient-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Burn-After-Unblur Canvas-Only Viewer Modal (direct child of body, no inline z-index) -->
+  <div id="modal-burn-viewer" class="modal-overlay burn-viewer-overlay hidden">
+    <div class="burn-viewer-shell">
+      <div class="burn-viewer-topbar">
+        <div class="burn-viewer-countdown-pill">
+          <span class="burn-viewer-flame">🔥</span>
+          <span id="burn-viewer-countdown">10s</span>
+        </div>
+        <button type="button" id="btn-close-burn-viewer" class="btn-icon burn-viewer-close-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="burn-viewer-canvas-wrap">
+        <canvas id="burn-viewer-canvas" class="burn-viewer-canvas"></canvas>
+      </div>
+      <div class="burn-viewer-footer" data-i18n="burn_viewer_hint">One-time view · closes and burns immediately when dismissed or unfocused</div>
+    </div>
+  </div>
+
+  <!-- Floating Selection Quote Popover -->
+  <div id="quote-selection-popover" class="quote-selection-popover hidden">
+    <button type="button" id="btn-quote-selection" class="btn btn-xs btn-primary">
+      <span>↩</span> <span data-i18n="reply_quote_btn">Quote</span>
+    </button>
+  </div>
+
+  <!-- Drag-and-Drop Image Overlay -->
+  <div id="dnd-image-overlay" class="dnd-image-overlay hidden">
+    <div class="dnd-image-overlay-box" data-i18n="dnd_drop_image_hint">Drop image here to attach</div>
+  </div>
+
+  <script src="qrcode.js"></script>
+  <script src="jsqr.min.js"></script>
+  <script src="i18n.js"></script>
+  <script src="asciivideo.js"></script>
+  <script src="app.js"></script>
+  <script src="chat_enhancements.js"></script>
+</body>
+</html>

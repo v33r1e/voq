@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Override ZXing 1D barcode scanner colors -->
+    <!-- Make the horizontal 1D red laser line transparent so it looks like a clean modern QR viewfinder -->
+    <color name="zxing_viewfinder_laser">#00000000</color>
+    <color name="zxing_possible_result_points">#FFD700</color>
+    <color name="zxing_result_view">#B0000000</color>
+    <color name="zxing_viewfinder_mask">#8012141A</color>
+</resources>

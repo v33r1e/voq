@@ -1,0 +1,313 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# VOQ — Self-Extracting macOS Installer (Per-User by default, no sudo required)
+# ==============================================================================
+set -euo pipefail
+
+EXPECTED_SHA256="__VOQ_EXPECTED_SHA256__"
+PAYLOAD_NAME="__VOQ_PAYLOAD_NAME__"
+
+SYSTEM_INSTALL=false
+UNINSTALL=false
+NON_INTERACTIVE=false
+WIPE_DATA=false
+EXTERNAL_BINARY=""
+MIGRATE_FROM=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --system)
+            SYSTEM_INSTALL=true
+            shift
+            ;;
+        --uninstall)
+            UNINSTALL=true
+            shift
+            ;;
+        --yes|-y)
+            NON_INTERACTIVE=true
+            shift
+            ;;
+        --wipe-data)
+            WIPE_DATA=true
+            shift
+            ;;
+        --binary)
+            EXTERNAL_BINARY="${2:-}"
+            shift 2
+            ;;
+        --migrate-from)
+            MIGRATE_FROM="${2:-}"
+            shift 2
+            ;;
+        -h|--help)
+            cat <<EOF
+VOQ macOS Installer
+Usage: $0 [options]
+Options:
+  --system              Install to /Applications/VOQ.app and /usr/local/bin/voq (requires sudo)
+  --uninstall           Uninstall VOQ.app and CLI symlink (preserves ~/.voq by default)
+  --yes, -y             Non-interactive mode (never wipes ~/.voq unless --wipe-data is also passed)
+  --wipe-data           Explicitly wipe existing ~/.voq data and mark .initialized
+  --binary <path>       Use an external voq binary instead of embedded payload
+  --migrate-from <dir>  Migrate legacy user data from <dir> if ~/.voq is uninitialized
+EOF
+            exit 0
+            ;;
+        *)
+            echo "❌ Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+DATA_DIR="${NOSTR_BBS_DATA_DIR:-${HOME}/.voq}"
+if [[ "${SYSTEM_INSTALL}" == "true" ]]; then
+    APP_BUNDLE="/Applications/VOQ.app"
+    BIN_DIR="/usr/local/bin"
+else
+    APP_BUNDLE="${HOME}/Applications/VOQ.app"
+    BIN_DIR="${HOME}/.local/bin"
+fi
+APP_EXEC="${APP_BUNDLE}/Contents/MacOS/voq"
+CLI_LINK="${BIN_DIR}/voq"
+
+has_user_data() {
+    local d="$1"
+    [[ -d "${d}/networks" || -f "${d}/db.key" || -f "${d}/profiles.json" ]]
+}
+
+calc_sha256() {
+    local f="$1"
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$f" | awk '{print $1}'
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$f" | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$f" | awk '{print $NF}'
+    else
+        echo ""
+    fi
+}
+
+decode_base64() {
+    if base64 --decode </dev/null >/dev/null 2>&1; then
+        base64 --decode
+    elif base64 -D </dev/null >/dev/null 2>&1; then
+        base64 -D
+    elif base64 -d </dev/null >/dev/null 2>&1; then
+        base64 -d
+    else
+        openssl base64 -d
+    fi
+}
+
+confirm_wipe_data() {
+    local d="$1"
+    if [[ "${NON_INTERACTIVE}" == "true" ]]; then
+        if [[ "${WIPE_DATA}" == "true" ]]; then
+            return 0
+        fi
+        return 1
+    fi
+
+    echo ""
+    echo "⚠️  Existing VOQ data found: ${d}"
+    echo "   By default, existing data is PRESERVED (only VOQ.app and CLI symlink are updated)."
+    read -r -p "Choose action: [S]ave (keep, default) / [D]elete (erase): " choice || true
+    case "${choice:-S}" in
+        D|d|delete|DELETE)
+            echo "⚠️  WARNING: deletion will destroy db.key, private Nostr keys, and all local history!"
+            read -r -p "Type DELETE to confirm deletion: " confirm || true
+            if [[ "${confirm}" == "DELETE" ]]; then
+                return 0
+            fi
+            echo "✓ Deletion cancelled. Existing data will be preserved."
+            return 1
+            ;;
+        *)
+            echo "✓ Existing data preserved."
+            return 1
+            ;;
+    esac
+}
+
+if [[ "${UNINSTALL}" == "true" ]]; then
+    echo "🗑️  Uninstalling VOQ..."
+    if [[ "${SYSTEM_INSTALL}" == "true" ]]; then
+        sudo rm -rf "${APP_BUNDLE}"
+        sudo rm -f "${CLI_LINK}"
+    else
+        rm -rf "${APP_BUNDLE}"
+        rm -f "${CLI_LINK}"
+    fi
+    echo "✓ VOQ.app and CLI symlink removed."
+
+    if has_user_data "${DATA_DIR}"; then
+        if confirm_wipe_data "${DATA_DIR}"; then
+            rm -rf "${DATA_DIR}"
+            echo "✓ User data ${DATA_DIR} deleted."
+        else
+            echo "✓ User data preserved in ${DATA_DIR}."
+        fi
+    fi
+    exit 0
+fi
+
+# 1. Obtain binary (external or embedded gzip+base64 payload)
+TMP_WORK="$(mktemp -d)"
+trap 'rm -rf "${TMP_WORK}"' EXIT
+STAGED_BIN="${TMP_WORK}/voq"
+
+if [[ -n "${EXTERNAL_BINARY}" ]]; then
+    if [[ ! -f "${EXTERNAL_BINARY}" ]]; then
+        echo "❌ Binary not found: ${EXTERNAL_BINARY}" >&2
+        exit 1
+    fi
+    cp -f "${EXTERNAL_BINARY}" "${STAGED_BIN}"
+else
+    MARKER_LINE="$(awk '/^__VOQ_PAYLOAD_BELOW__$/ {print NR + 1; exit 0;}' "$0")"
+    if [[ -z "${MARKER_LINE}" ]]; then
+        echo "❌ Embedded payload marker not found. Pass --binary <path> or use a packed installer." >&2
+        exit 1
+    fi
+    tail -n +"${MARKER_LINE}" "$0" | decode_base64 | gzip -d > "${STAGED_BIN}"
+    if [[ "${EXPECTED_SHA256}" != "__VOQ_EXPECTED_"*"__" ]] && [[ -n "${EXPECTED_SHA256}" ]]; then
+        ACTUAL_SHA256="$(calc_sha256 "${STAGED_BIN}")"
+        if [[ -n "${ACTUAL_SHA256}" && "${ACTUAL_SHA256}" != "${EXPECTED_SHA256}" ]]; then
+            echo "❌ Checksum mismatch! Expected ${EXPECTED_SHA256}, got ${ACTUAL_SHA256}" >&2
+            exit 1
+        fi
+    fi
+fi
+chmod 0755 "${STAGED_BIN}"
+
+# 2. Check existing data in DATA_DIR (non-destructive by default)
+if has_user_data "${DATA_DIR}"; then
+    if confirm_wipe_data "${DATA_DIR}"; then
+        rm -rf "${DATA_DIR}"
+        mkdir -p "${DATA_DIR}"
+        chmod 0700 "${DATA_DIR}"
+        printf 'wiped\n' > "${DATA_DIR}/.initialized"
+        chmod 0600 "${DATA_DIR}/.initialized"
+        echo "✓ Old data cleared; created clean directory ${DATA_DIR}."
+    fi
+else
+    if [[ ! -f "${DATA_DIR}/.initialized" && -n "${MIGRATE_FROM}" ]] && has_user_data "${MIGRATE_FROM}"; then
+        STAGING_DATA="${DATA_DIR}.migrating"
+        rm -rf "${STAGING_DATA}"
+        mkdir -p "${STAGING_DATA}"
+        chmod 0700 "${STAGING_DATA}"
+        for item in db.key profiles.json networks.json last_session.json privacy_mode.json networks downloads backups; do
+            if [[ -e "${MIGRATE_FROM}/${item}" ]]; then
+                cp -R "${MIGRATE_FROM}/${item}" "${STAGING_DATA}/${item}"
+            fi
+        done
+        find "${STAGING_DATA}" -name "db.key" -type f -exec chmod 0600 {} \; 2>/dev/null || true
+        printf 'migrated\n' > "${STAGING_DATA}/.initialized"
+        chmod 0600 "${STAGING_DATA}/.initialized"
+        rmdir "${DATA_DIR}" 2>/dev/null || true
+        mv "${STAGING_DATA}" "${DATA_DIR}"
+        echo "✓ User data migrated from ${MIGRATE_FROM} to ${DATA_DIR}."
+    else
+        mkdir -p "${DATA_DIR}"
+        chmod 0700 "${DATA_DIR}"
+    fi
+fi
+
+# 3. Build VOQ.app bundle in temp dir, sign, and install
+TMP_APP="${TMP_WORK}/VOQ.app"
+mkdir -p "${TMP_APP}/Contents/MacOS" "${TMP_APP}/Contents/Resources"
+install -m 0755 "${STAGED_BIN}" "${TMP_APP}/Contents/MacOS/voq"
+
+ICON_ICNS_B64="__VOQ_ICON_ICNS_B64__"
+if [[ -n "${ICON_ICNS_B64}" && "${ICON_ICNS_B64}" != "__VOQ_ICON_ICNS_"*"__" ]]; then
+    printf '%s' "${ICON_ICNS_B64}" | decode_base64 > "${TMP_APP}/Contents/Resources/voq.icns"
+elif [[ -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../assets/icons/voq.icns" ]]; then
+    cp -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../assets/icons/voq.icns" "${TMP_APP}/Contents/Resources/voq.icns"
+fi
+
+cat > "${TMP_APP}/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>voq</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.nostr.golded</string>
+    <key>CFBundleName</key>
+    <string>VOQ</string>
+    <key>CFBundleDisplayName</key>
+    <string>VOQ</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>voq</string>
+    <key>NSCameraUsageDescription</key>
+    <string>VOQ uses the camera for E2E encrypted ASCII video calls.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>VOQ uses the microphone for E2E encrypted voice calls.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>org.nostr.golded.voq</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>voq</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+PLIST
+
+if command -v codesign >/dev/null 2>&1; then
+    codesign --force --deep --sign - "${TMP_APP}" >/dev/null 2>&1 || true
+fi
+
+if [[ "${SYSTEM_INSTALL}" == "true" ]]; then
+    sudo rm -rf "${APP_BUNDLE}"
+    sudo mv "${TMP_APP}" "${APP_BUNDLE}"
+    sudo xattr -dr com.apple.quarantine "${APP_BUNDLE}" >/dev/null 2>&1 || true
+    sudo mkdir -p "${BIN_DIR}"
+    sudo ln -sf "${APP_EXEC}" "${CLI_LINK}"
+else
+    mkdir -p "$(dirname "${APP_BUNDLE}")" "${BIN_DIR}"
+    rm -rf "${APP_BUNDLE}"
+    mv "${TMP_APP}" "${APP_BUNDLE}"
+    xattr -dr com.apple.quarantine "${APP_BUNDLE}" >/dev/null 2>&1 || true
+    ln -sf "${APP_EXEC}" "${CLI_LINK}"
+fi
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [[ -x "${LSREGISTER}" ]]; then
+    "${LSREGISTER}" -f "${APP_BUNDLE}" >/dev/null 2>&1 || true
+fi
+
+# 4. Ensure ~/.local/bin is in PATH for per-user installs
+if [[ "${SYSTEM_INSTALL}" == "false" ]] && [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
+    PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+    for rc in "${HOME}/.zshrc" "${HOME}/.bashrc"; do
+        if [[ -f "${rc}" ]] && ! grep -Fq '.local/bin' "${rc}"; then
+            printf '\n# Added by VOQ installer\n%s\n' "${PATH_LINE}" >> "${rc}"
+            echo "✓ Added ~/.local/bin to PATH (${rc})."
+        fi
+    done
+fi
+
+# 5. Warn if legacy nostr_golded binary remains in PATH
+if OLD_BIN="$(command -v nostr_golded 2>/dev/null || true)" && [[ -n "${OLD_BIN}" ]]; then
+    echo "⚠️  Found legacy nostr_golded binary in PATH: ${OLD_BIN}"
+    echo "   It is recommended to remove it to avoid running the old version:"
+    echo "   rm -f \"${OLD_BIN}\"   (or sudo rm -f \"${OLD_BIN}\")"
+fi
+
+echo ""
+echo "✅ VOQ installed successfully!"
+echo "   Application: ${APP_BUNDLE}"
+echo "   CLI:        ${CLI_LINK}"
+echo "   Data:        ${DATA_DIR}"
+echo "   Launch:      open \"${APP_BUNDLE}\"  or  voq"
+exit 0
