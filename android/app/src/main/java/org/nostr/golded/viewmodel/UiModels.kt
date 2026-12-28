@@ -465,6 +465,11 @@ data class AppUiState(
     val downloadedFiles: List<DownloadedFileInfo> = emptyList(),
     val downloadingAttachmentMsgIds: Set<String> = emptySet(),
     val pendingLargeMediaConfirm: PendingLargeMediaConfirm? = null,
+    val pendingBlockedBlossomDownload: PendingBlockedBlossomDownload? = null,
+    val blossomStatus: String = "unknown",
+    val blossomReachableCount: Int = 0,
+    val blossomTotalCount: Int = 5,
+    val mediaTransportMode: String = "auto",
     val maintenanceMessage: String? = null,
     // Media upload state
     val isUploadingMedia: Boolean = false,
@@ -581,6 +586,12 @@ data class PendingLargeMediaConfirm(
     val reason: String
 )
 
+data class PendingBlockedBlossomDownload(
+    val msgId: String,
+    val canRequestRelay: Boolean,
+    val fileSize: Long
+)
+
 data class FilesUiSlice(
     val incomingFileOffer: IncomingFileOfferState? = null,
     val activeFileTransfer: ActiveFileTransferState? = null,
@@ -589,6 +600,11 @@ data class FilesUiSlice(
     val downloadedFiles: List<DownloadedFileInfo> = emptyList(),
     val downloadingAttachmentMsgIds: Set<String> = emptySet(),
     val pendingLargeMediaConfirm: PendingLargeMediaConfirm? = null,
+    val pendingBlockedBlossomDownload: PendingBlockedBlossomDownload? = null,
+    val blossomStatus: String = "unknown",
+    val blossomReachableCount: Int = 0,
+    val blossomTotalCount: Int = 5,
+    val mediaTransportMode: String = "auto",
     val isUploadingMedia: Boolean = false,
     val uploadingFileName: String = ""
 )

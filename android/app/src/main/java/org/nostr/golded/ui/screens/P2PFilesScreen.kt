@@ -627,7 +627,7 @@ private fun FileTransferCard(
             }
         }
 
-        if (isError && transfer.errorMsg.isNotBlank()) {
+        if (org.nostr.golded.viewmodel.OutboxRetryPolicy.shouldDisplayErrorMessage(transfer.status, transfer.errorMsg)) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.p2p_error_format, transfer.errorMsg),
@@ -638,6 +638,12 @@ private fun FileTransferCard(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        val canRetryCancelled = isOutbox && org.nostr.golded.viewmodel.OutboxRetryPolicy.canRetryOutgoingTransfer(
+            transfer.status,
+            transfer.filePath,
+            transfer.filePath.isNotBlank() && File(transfer.filePath).exists()
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -666,7 +672,7 @@ private fun FileTransferCard(
                 ) {
                     Text(stringResource(R.string.decline), fontSize = 11.sp, color = HangupRed, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 }
-            } else if (isPending || isError) {
+            } else if (isPending || isError || canRetryCancelled) {
                 Button(
                     onClick = onRetry,
                     colors = ButtonDefaults.buttonColors(containerColor = SurfaceCard),

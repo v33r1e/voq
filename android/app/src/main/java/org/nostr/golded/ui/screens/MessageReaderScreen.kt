@@ -179,7 +179,9 @@ fun MessageReaderScreen(
                     selectedAttachmentPath = file.absolutePath
                     selectedAttachmentName = file.name
                     if (org.nostr.golded.util.VideoStorageUtils.isSaveVideoToGalleryEnabled(context)) {
-                        org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(context, file)
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(context.applicationContext, file)
+                        }
                     }
                 }
             }

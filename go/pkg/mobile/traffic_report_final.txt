@@ -1,46 +1,17 @@
 
 ╔════════════════════════════════════════════════════════════════════════════════════════════════════╗
 ║  NOSTR RELAY INCOMING TRAFFIC AUDIT REPORT                                                         ║
-║  Duration: 2s           | Total Received: 2.9 MB       | Packets: 1757   | Avg Rate: 1.4 MB/s    ║
+║  Duration: 0s           | Total Received: 0 B          | Packets: 0      | Avg Rate: 0 B/s       ║
 ╠════════════════════════════════════════════════════════════════════════════════════════════════════╣
 ║ 1. BY PROTOCOL MESSAGE TYPE (Frame Types)                                                          ║
 ╟────────────────────────────────────────────────────────────────────────────────────────────────────╢
-║  • EVENT      :     2.9 MB ( 99.9%) |   1661 msgs | avg: 1.8 KB                                   ║
-║  • EOSE       :     2.3 KB (  0.1%) |     91 msgs | avg: 25 B                                     ║
-║  • CLOSED     :      190 B (  0.0%) |      2 msgs | avg: 95 B                                     ║
-║  • OK         :      149 B (  0.0%) |      1 msgs | avg: 149 B                                    ║
-║  • AUTH       :       66 B (  0.0%) |      2 msgs | avg: 33 B                                     ║
 ╠════════════════════════════════════════════════════════════════════════════════════════════════════╣
 ║ 2. BY NOSTR EVENT KIND (Content Breakdown & Duplicates)                                            ║
 ╟────────────────────────────────────────────────────────────────────────────────────────────────────╢
-║  • Kind 30078                           :    1.4 MB (47.4%) |   235 events | dups:  130 (55.3% wasted)   ║
-║  • Kind 1 (Echo Text Notes)             :    1.1 MB (39.1%) |  1295 events | dups:  680 (46.4% wasted)   ║
-║  • Kind 42 (Channel / Group Messages)   :  182.7 KB ( 6.2%) |    64 events | dups:   10 ( 5.5% wasted)   ║
-║  • Kind 30005 (User Echo Areas List)    :   98.4 KB ( 3.3%) |    16 events | dups:    0 ( 0.0% wasted)   ║
-║  • Kind 30099                           :   86.4 KB ( 2.9%) |     9 events | dups:    0 ( 0.0% wasted)   ║
-║  • Kind 30382                           :   16.1 KB ( 0.5%) |    20 events | dups:    0 ( 0.0% wasted)   ║
-║  • Kind 0 (Profiles / Metadata)         :   12.9 KB ( 0.4%) |    21 events | dups:    1 ( 4.9% wasted)   ║
-║  • Kind 20002 (Presence Heartbeats)     :     561 B ( 0.0%) |     1 events | dups:    0 ( 0.0% wasted)   ║
-║  >>> TOTAL RELAY DUPLICATION OVERHEAD : 1.3 MB ( 44.7% of all traffic wasted on duplicates)   ║
 ╠════════════════════════════════════════════════════════════════════════════════════════════════════╣
 ║ 3. BY CLIENT SUBSCRIPTION (Where Traffic Came From)                                                ║
 ╟────────────────────────────────────────────────────────────────────────────────────────────────────╢
-║  • [gspk_c2987cb] gspk_c2987cb                         :    1.4 MB (47.4%) |    244 events      ║
-║  • [gecho   ] gecho                                :    1.3 MB (45.2%) |   1365 events      ║
-║  • [guareas ] guareas                              :   98.6 KB ( 3.3%) |     25 events      ║
-║  • [gupd_c2987cb] gupd_c2987cb                         :   86.6 KB ( 2.9%) |     18 events      ║
-║  • [gdir_c2987cb] gdir_c2987cb                         :   16.3 KB ( 0.6%) |     29 events      ║
-║  • [gprof   ] gprof                                :   13.0 KB ( 0.4%) |     25 events      ║
-║  • [gvoice  ] gvoice                               :     762 B ( 0.0%) |     25 events      ║
-║  • [gpres   ] gpres                                :     711 B ( 0.0%) |      7 events      ║
-║  • [gsent   ] gsent                                :     242 B ( 0.0%) |      7 events      ║
-║  • [gdm     ] gdm                                  :     207 B ( 0.0%) |      9 events      ║
 ╠════════════════════════════════════════════════════════════════════════════════════════════════════╣
 ║ 4. BY RELAY CONNECTION                                                                             ║
 ╟────────────────────────────────────────────────────────────────────────────────────────────────────╢
-║  • wss://relay.primal.net           :    1.5 MB (52.9%) |    334 msgs | 779.7 KB /s            ║
-║  • wss://nostr.oxtr.dev             :  924.6 KB (31.2%) |    891 msgs | 460.1 KB /s            ║
-║  • wss://relay.snort.social         :  331.4 KB (11.2%) |    406 msgs | 164.9 KB /s            ║
-║  • wss://relay.nostr.net            :  136.2 KB ( 4.6%) |    124 msgs | 67.8 KB  /s            ║
-║  • wss://relay.satlantis.io         :      52 B ( 0.0%) |      2 msgs | 25 B     /s            ║
 ╚════════════════════════════════════════════════════════════════════════════════════════════════════╝

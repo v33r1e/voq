@@ -320,6 +320,7 @@ class MainViewModel private constructor(
                 loadBlockedUsersFromEngine()
                 loadPrivacyOptions()
                 loadDownloadedFiles()
+                loadMediaTransportMode()
                 refreshAreasAndMessages(targetArea = savedArea)
                 startConferenceStreamingPoller()
 

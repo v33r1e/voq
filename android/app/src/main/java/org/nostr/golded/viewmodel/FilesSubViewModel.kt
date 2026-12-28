@@ -49,8 +49,30 @@ interface FilesActions {
     fun rejectIncomingFileOffer(sessionId: String = "")
     fun confirmLargeMediaDownload()
     fun dismissLargeMediaConfirm()
+    fun checkBlossomAvailability()
+    fun loadMediaTransportMode()
+    fun setMediaTransportMode(mode: String)
+    fun requestMediaViaRelays(msgId: String)
+    fun dismissBlockedBlossomDialog()
     fun touchUserActivity()
     fun formatFileSize(bytes: Long): String
+}
+
+object OutboxRetryPolicy {
+    fun canRetryOutgoingTransfer(status: String, filePath: String, fileExists: Boolean): Boolean {
+        val s = status.trim().uppercase()
+        if (s == "PENDING" || s == "ERROR" || s == "FAILED") return true
+        if (s == "CANCELLED" || s == "CANCELED") {
+            return filePath.isNotBlank() && fileExists
+        }
+        return false
+    }
+
+    fun shouldDisplayErrorMessage(status: String, errorMsg: String): Boolean {
+        if (errorMsg.isBlank()) return false
+        val s = status.trim().uppercase()
+        return s == "ERROR" || s == "FAILED" || s == "PENDING"
+    }
 }
 
 class FilesSubViewModel(private val host: ViewModelHost) : FilesActions {
@@ -65,12 +87,84 @@ class FilesSubViewModel(private val host: ViewModelHost) : FilesActions {
             downloadedFiles = state.downloadedFiles,
             downloadingAttachmentMsgIds = state.downloadingAttachmentMsgIds,
             pendingLargeMediaConfirm = state.pendingLargeMediaConfirm,
+            pendingBlockedBlossomDownload = state.pendingBlockedBlossomDownload,
+            blossomStatus = state.blossomStatus,
+            blossomReachableCount = state.blossomReachableCount,
+            blossomTotalCount = state.blossomTotalCount,
+            mediaTransportMode = state.mediaTransportMode,
             isUploadingMedia = state.isUploadingMedia,
             uploadingFileName = state.uploadingFileName
         )
     }
 
     override fun formatFileSize(bytes: Long): String = host.formatFileSize(bytes)
+
+    override fun checkBlossomAvailability() {
+        host.uiState.update { it.copy(blossomStatus = "checking") }
+        host.scope.launch(Dispatchers.IO) {
+            try {
+                val eng = host.requireOrGetEngine() ?: return@launch
+                val raw = eng.checkBlossomAvailability()
+                val obj = JSONObject(raw)
+                val status = obj.optString("status", "blocked")
+                val reachable = obj.optInt("reachable_count", 0)
+                val total = obj.optInt("total_count", 5)
+                host.uiState.update {
+                    it.copy(
+                        blossomStatus = status,
+                        blossomReachableCount = reachable,
+                        blossomTotalCount = total
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("NostrGoldED", "checkBlossomAvailability error: ${e.message}")
+                host.uiState.update { it.copy(blossomStatus = "blocked", blossomReachableCount = 0) }
+            }
+        }
+    }
+
+    override fun loadMediaTransportMode() {
+        host.scope.launch(Dispatchers.IO) {
+            try {
+                val eng = host.requireOrGetEngine() ?: return@launch
+                val mode = eng.mediaTransportMode.ifBlank { "auto" }
+                host.uiState.update { it.copy(mediaTransportMode = mode) }
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun setMediaTransportMode(mode: String) {
+        val norm = if (mode.equals("relay_only", ignoreCase = true)) "relay_only" else "auto"
+        host.uiState.update { it.copy(mediaTransportMode = norm) }
+        host.scope.launch(Dispatchers.IO) {
+            try {
+                val eng = host.requireOrGetEngine() ?: return@launch
+                eng.setMediaTransportMode(norm)
+            } catch (e: Exception) {
+                Log.w("NostrGoldED", "setMediaTransportMode error: ${e.message}")
+            }
+        }
+    }
+
+    override fun requestMediaViaRelays(msgId: String) {
+        host.uiState.update { it.copy(pendingBlockedBlossomDownload = null) }
+        host.scope.launch(Dispatchers.IO) {
+            try {
+                val eng = host.requireOrGetEngine() ?: return@launch
+                eng.requestMediaViaRelays(msgId)
+                host.uiState.update {
+                    it.copy(statusMessage = "📡 Relay re-upload requested from sender")
+                }
+            } catch (e: Exception) {
+                Log.e("NostrGoldED", "requestMediaViaRelays error: ${e.message}")
+                host.uiState.update { it.copy(errorMessage = "Relay request error: ${e.message}") }
+            }
+        }
+    }
+
+    override fun dismissBlockedBlossomDialog() {
+        host.uiState.update { it.copy(pendingBlockedBlossomDownload = null) }
+    }
 
     override fun touchUserActivity() {
         val eng = host.requireOrGetEngine() ?: return
@@ -163,6 +257,8 @@ class FilesSubViewModel(private val host: ViewModelHost) : FilesActions {
                         obj.optBoolean("needs_large_confirm", false) ||
                             err.contains("MEDIA_SIZE_CONFIRMATION_REQUIRED", ignoreCase = true)
                         )
+                    val isBlossomBlocked = obj.optBoolean("blossom_blocked", false) ||
+                        err.contains("BLOSSOM_BLOCKED", ignoreCase = true)
                     if (needsLargeConfirm) {
                         pendingLargeMediaRetry = {
                             extractAttachment(
@@ -181,6 +277,16 @@ class FilesSubViewModel(private val host: ViewModelHost) : FilesActions {
                                 pendingLargeMediaConfirm = PendingLargeMediaConfirm(
                                     msgId = msgId,
                                     reason = err.removePrefix("MEDIA_SIZE_CONFIRMATION_REQUIRED:").trim()
+                                )
+                            )
+                        }
+                    } else if (isBlossomBlocked) {
+                        host.uiState.update {
+                            it.copy(
+                                pendingBlockedBlossomDownload = PendingBlockedBlossomDownload(
+                                    msgId = msgId,
+                                    canRequestRelay = obj.optBoolean("can_request_relay", false),
+                                    fileSize = obj.optLong("file_size", 0L)
                                 )
                             )
                         }

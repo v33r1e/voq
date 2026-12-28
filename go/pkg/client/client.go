@@ -126,6 +126,11 @@ type NostrClient struct {
 	// Blossom uploads cancellation map (sessionID -> context.CancelFunc)
 	blossomUploadCancels map[string]context.CancelFunc
 
+	// Asynchronous Nostr relay chunked media transport state
+	mediaTransportMode string
+	relayMediaSessions map[string]*relayMediaResumeState
+	relayMediaReqDedup map[string]time.Time
+
 	// Presence tracking (pubkey -> last activity time)
 	OnlinePeers        map[string]time.Time
 	AuthorNicks        map[string]string

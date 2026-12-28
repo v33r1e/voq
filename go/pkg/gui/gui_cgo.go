@@ -1071,7 +1071,7 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 
 	_ = w.Bind("goGetMediaURL", func(filePath string) string {
 		if filePath == "" || mediaHttpPort == 0 {
-			return ""
+			return `{"ok": false, "url": ""}`
 		}
 		filePath = strings.TrimPrefix(filePath, "file://")
 		filePath = strings.TrimPrefix(filePath, "file:")
@@ -1083,7 +1083,15 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 				cleanPath = filepath.Join(".", cleanPath)
 			}
 		}
-		return fmt.Sprintf("http://127.0.0.1:%d/media?path=%s&token=%s", mediaHttpPort, url.QueryEscape(cleanPath), url.QueryEscape(mediaHttpToken))
+		if isKnownClientAttachmentPath(c, cleanPath) {
+			registerAllowedLocalMediaFile(cleanPath)
+		}
+		mediaURL := fmt.Sprintf("http://127.0.0.1:%d/media?path=%s&token=%s", mediaHttpPort, url.QueryEscape(cleanPath), url.QueryEscape(mediaHttpToken))
+		b, _ := json.Marshal(map[string]interface{}{
+			"ok":  true,
+			"url": mediaURL,
+		})
+		return string(b)
 	})
 
 	_ = w.Bind("goDownloadAndDecryptMedia", func(mediaURL string, allowDirect bool) string {
@@ -1948,10 +1956,12 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 	})
 
 	type attachmentDownloadState struct {
-		inProgress bool
-		savedPath  string
-		errMsg     string
-		startedAt  time.Time
+		inProgress      bool
+		savedPath       string
+		errMsg          string
+		blossomBlocked  bool
+		canRequestRelay bool
+		startedAt       time.Time
 	}
 	var attDlMu sync.Mutex
 	attDownloads := make(map[string]*attachmentDownloadState)
@@ -2086,13 +2096,11 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 				}
 			} else if st.errMsg != "" {
 				errMsg := st.errMsg
+				blossomBlocked := st.blossomBlocked
+				canRequestRelay := st.canRequestRelay
 				delete(attDownloads, msgID)
 				attDlMu.Unlock()
-				b, _ := json.Marshal(map[string]interface{}{
-					"ok":    false,
-					"error": errMsg,
-				})
-				return string(b)
+				return BuildAttachmentErrorJSON(errMsg, blossomBlocked, canRequestRelay)
 			} else if st.savedPath != "" {
 				sp := st.savedPath
 				delete(attDownloads, msgID)
@@ -2111,32 +2119,10 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 			}
 		}
 
-		// 2. Blossom encrypted media attachment (from MediaAttachment, tags or body)
-		var blossomURL string
-		if foundMsg.MediaAttachment != nil && foundMsg.MediaAttachment.URL != "" {
-			blossomURL = foundMsg.MediaAttachment.URL
-			if fileName == "" {
-				fileName = foundMsg.MediaAttachment.FileName
-			}
-		}
-		if blossomURL == "" && foundMsg.Tags != nil {
-			for _, t := range foundMsg.Tags {
-				if len(t) >= 2 && (t[0] == "url" || t[0] == "attachment" || t[0] == "image" || t[0] == "imeta") && core.IsBlossomMediaURL(t[1]) {
-					blossomURL = t[1]
-					if fileName == "" && len(t) >= 3 && t[2] != "" {
-						fileName = strings.TrimPrefix(t[2], "name:")
-					}
-					break
-				}
-			}
-		}
-		if blossomURL == "" {
-			for _, word := range strings.Fields(foundMsg.Body) {
-				if core.IsBlossomMediaURL(word) {
-					blossomURL = word
-					break
-				}
-			}
+		// 2. Blossom or Nostr relay (nostr-media://) encrypted media attachment
+		blossomURL, extractedName := ExtractEncryptedMediaURL(foundMsg)
+		if fileName == "" && extractedName != "" {
+			fileName = extractedName
 		}
 
 		if blossomURL != "" {
@@ -2150,7 +2136,8 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 			// Single deduplicated background download so WebKit UI thread is NEVER blocked!
 			isGroupOrEcho := foundMsg.IsGroupChat || strings.EqualFold(foundMsg.Type, "ECHOMAIL")
 			fromPK := foundMsg.FromPK
-			go func(id, urlStr, fName string, direct bool, confirmed bool, senderPK string, groupOrEcho bool) {
+			msgSnapshot := foundMsg
+			go func(id, urlStr, fName string, direct bool, confirmed bool, senderPK string, groupOrEcho bool, msgRef *models.Message) {
 				savedPath, err := c.DownloadAndDecryptMediaWithConfirm(urlStr, direct, confirmed, senderPK, groupOrEcho)
 				attDlMu.Lock()
 				if err != nil || savedPath == "" {
@@ -2158,11 +2145,14 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 					if err != nil {
 						errText = err.Error()
 					}
+					blossomBlocked, canReq := ClassifyBlossomDownloadError(err, msgRef)
 					logger.Log("MEDIA_DL_ERR", "goSaveAttachment(%s) failed: %s", id[:min(8, len(id))], errText)
 					attDownloads[id] = &attachmentDownloadState{
-						inProgress: false,
-						errMsg:     errText,
-						startedAt:  time.Now(),
+						inProgress:      false,
+						errMsg:          errText,
+						blossomBlocked:  blossomBlocked,
+						canRequestRelay: canReq,
+						startedAt:       time.Now(),
 					}
 				} else {
 					attDownloads[id] = &attachmentDownloadState{
@@ -2172,7 +2162,7 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 					}
 				}
 				attDlMu.Unlock()
-			}(msgID, blossomURL, fileName, allowDirect, confirmLarge, fromPK, isGroupOrEcho)
+			}(msgID, blossomURL, fileName, allowDirect, confirmLarge, fromPK, isGroupOrEcho, msgSnapshot)
 
 			res := map[string]interface{}{
 				"ok":          true,
@@ -2274,6 +2264,18 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 	})
 	_ = w.Bind("goSaveAttachmentConfirmed", func(msgID string, confirmLarge bool) string {
 		return saveAttachmentImpl(msgID, confirmLarge)
+	})
+	_ = w.Bind("goCheckBlossomAvailability", func() string {
+		return CheckBlossomAvailabilityJSON(c)
+	})
+	_ = w.Bind("goGetMediaTransportMode", func() string {
+		return GetMediaTransportModeJSON(c)
+	})
+	_ = w.Bind("goSetMediaTransportMode", func(mode string) string {
+		return SetMediaTransportModeJSON(c, mode)
+	})
+	_ = w.Bind("goRequestMediaViaRelays", func(msgID string) string {
+		return RequestMediaViaRelaysJSON(c, msgID)
 	})
 
 	_ = w.Bind("goToggleMute", func() string {

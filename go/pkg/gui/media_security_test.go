@@ -115,3 +115,53 @@ func TestValidateOpenFileTarget(t *testing.T) {
 		t.Fatalf("expected safe text file allowed, got %v", err)
 	}
 }
+
+func TestMediaHTTPServer_WebViewNullOriginAndRegisteredOutgoingAttachment(t *testing.T) {
+	dlDir := t.TempDir()
+	desktopDir := t.TempDir()
+
+	outgoingVideo := filepath.Join(desktopDir, "video_2026-12-28.mp4")
+	videoBytes := append([]byte("\x00\x00\x00\x14ftypisom\x00\x00\x02\x00isom"), []byte("0123456789ABCDEF")...)
+	if err := os.WriteFile(outgoingVideo, videoBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+	siblingSecret := filepath.Join(desktopDir, "secret.txt")
+	if err := os.WriteFile(siblingSecret, []byte("SECRET"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	const tok = "webview-tok"
+	h := newMediaHTTPHandler(tok, func() []string { return []string{dlDir} })
+
+	// Before registration: outside file is 403
+	reqBefore := httptest.NewRequest(http.MethodGet, "/media?path="+url.QueryEscape(outgoingVideo)+"&token="+tok, nil)
+	recBefore := httptest.NewRecorder()
+	h.ServeHTTP(recBefore, reqBefore)
+	if recBefore.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 before registering outgoing video, got %d", recBefore.Code)
+	}
+
+	// Register only the exact outgoing video file
+	registerAllowedLocalMediaFile(outgoingVideo)
+
+	// WKWebView SetHtml sends Origin: null -> must succeed with Access-Control-Allow-Origin: null
+	reqNull := httptest.NewRequest(http.MethodGet, "/media?path="+url.QueryEscape(outgoingVideo)+"&token="+tok, nil)
+	reqNull.Header.Set("Origin", "null")
+	recNull := httptest.NewRecorder()
+	h.ServeHTTP(recNull, reqNull)
+	if recNull.Code != http.StatusOK {
+		t.Fatalf("expected 200 for registered outgoing video with Origin: null, got %d", recNull.Code)
+	}
+	if recNull.Header().Get("Access-Control-Allow-Origin") != "null" {
+		t.Fatalf("expected Access-Control-Allow-Origin: null, got %q", recNull.Header().Get("Access-Control-Allow-Origin"))
+	}
+
+	// Unregistered sibling in same Desktop dir MUST remain 403 Forbidden
+	reqSib := httptest.NewRequest(http.MethodGet, "/media?path="+url.QueryEscape(siblingSecret)+"&token="+tok, nil)
+	reqSib.Header.Set("Origin", "null")
+	recSib := httptest.NewRecorder()
+	h.ServeHTTP(recSib, reqSib)
+	if recSib.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unregistered sibling file, got %d", recSib.Code)
+	}
+}

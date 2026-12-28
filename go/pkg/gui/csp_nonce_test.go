@@ -34,6 +34,9 @@ func TestBuildInlinedWebHTMLUsesCSPNonceWithoutUnsafeInline(t *testing.T) {
 	if strings.Contains(html1, `<script src=`) {
 		t.Fatalf("expected all local <script src=...> tags to be inlined with CSP nonces")
 	}
+	if !strings.Contains(html1, "media-src 'self' blob: data: http://127.0.0.1:* http://localhost:*;") {
+		t.Fatalf("expected CSP media-src to allow loopback HTTP range streaming")
+	}
 	expectedAttr2 := fmt.Sprintf(`<script nonce=%q>`, nonce2)
 	if got := strings.Count(html2, expectedAttr2); got != 7 {
 		t.Fatalf("expected 7 nonced <script> tags when forceLang is set, got %d", got)

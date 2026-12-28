@@ -2372,6 +2372,14 @@ func (c *NostrClient) HandleIncomingEventFromRelay(ev *models.Event, relayURL st
 						}
 						return
 					}
+					if pData["media_relay_request"] == true {
+						c.handleMediaRelayRequest(authorPK, pData)
+						return
+					}
+					if pData["media_relay_ready"] == true {
+						c.handleMediaRelayReady(authorPK, pData)
+						return
+					}
 					if pData["p2p_file_complete"] == true {
 						sessID, _ := pData["session_id"].(string)
 						c.mu.Lock()
@@ -2671,7 +2679,7 @@ func (c *NostrClient) HandleIncomingEventFromRelay(ev *models.Event, relayURL st
 						return
 					}
 
-					if pData["p2p_file_offer"] == true || pData["p2p_file_accept"] == true || pData["p2p_file_complete"] == true || pData["p2p_file_retry_request"] == true || pData["p2p_file_cancel"] == true || pData["p2p_chat_signal"] != nil {
+					if pData["p2p_file_offer"] == true || pData["p2p_file_accept"] == true || pData["p2p_file_complete"] == true || pData["p2p_file_retry_request"] == true || pData["p2p_file_cancel"] == true || pData["p2p_chat_signal"] != nil || pData["media_relay_request"] == true || pData["media_relay_ready"] == true {
 						return // Handled above or protocol signal - never show as chat message!
 					}
 
@@ -2979,7 +2987,7 @@ func (c *NostrClient) HandleIncomingEventFromRelay(ev *models.Event, relayURL st
 						go c.ResendRecentMessagesAfterRatchetReset(authorPK)
 						return
 					}
-					if pData["p2p_file_offer"] == true || pData["p2p_file_accept"] == true || pData["p2p_file_complete"] == true || pData["p2p_file_retry_request"] == true || pData["p2p_file_cancel"] == true || pData["p2p_chat_signal"] != nil {
+					if pData["p2p_file_offer"] == true || pData["p2p_file_accept"] == true || pData["p2p_file_complete"] == true || pData["p2p_file_retry_request"] == true || pData["p2p_file_cancel"] == true || pData["p2p_chat_signal"] != nil || pData["media_relay_request"] == true || pData["media_relay_ready"] == true {
 						return // Internal protocol packet - never display as chat message!
 					}
 					if txt, ok := pData["text"].(string); ok && txt != "" {

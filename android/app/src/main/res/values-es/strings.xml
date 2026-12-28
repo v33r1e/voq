@@ -678,4 +678,31 @@ Crea un grupo o espera una invitación.</string>
     <string name="burn_viewer_hint">Vista única · se destruye al cerrar o pasar a segundo plano</string>
     <string name="cover_traffic_label">Activar tráfico de cobertura (protección de fondo)</string>
     <string name="more_actions">Más acciones</string>
+
+    <!-- Video Compression & Blossom / Nostr Relay Media Fallback -->
+    <string name="video_quality_dialog_title">Calidad de vídeo</string>
+    <string name="video_quality_720p">Estándar 720p (Recomendado)</string>
+    <string name="video_quality_480p">Económico 480p (Rápido / Tor)</string>
+    <string name="video_quality_original">Original (Sin compresión)</string>
+    <string name="video_quality_est_size">Tamaño aprox.: ~%1$s</string>
+    <string name="video_compressing_progress">Comprimiendo vídeo: %1$d%%</string>
+    <string name="video_compress_fallback_notice">Compresión no disponible en este dispositivo — enviando original</string>
+    <string name="video_send_via_relays_toggle">Enviar por relays Nostr (sin Blossom, hasta 50 MB)</string>
+    <string name="blossom_status_title">Servidores multimedia Blossom</string>
+    <string name="blossom_status_checking">Comprobando disponibilidad de Blossom...</string>
+    <string name="blossom_status_reachable">Accesible (%1$d/%2$d)</string>
+    <string name="blossom_status_degraded">Parcialmente bloqueado (%1$d/%2$d)</string>
+    <string name="blossom_status_blocked">Bloqueado / Inaccesible (%1$d/%2$d)</string>
+    <string name="blossom_status_advice_reachable">Los servidores Blossom son accesibles. Los archivos se suben normalmente.</string>
+    <string name="blossom_status_advice_blocked">Blossom está bloqueado en tu red. Archivos &lt;= 50 MB usarán relays Nostr automáticamente. Para vídeos mayores elige 720p/480p o activa Tor/Orbot o VPN.</string>
+    <string name="blossom_check_btn">Comprobar</string>
+    <string name="media_transport_title">Transporte de medios</string>
+    <string name="media_transport_auto">Auto (Blossom, respaldo por relays &lt;= 50 MB)</string>
+    <string name="media_transport_relay_only">Solo relays Nostr (Sin Blossom, &lt;= 50 MB)</string>
+    <string name="blossom_blocked_dialog_title">Blossom bloqueado en tu red</string>
+    <string name="blossom_blocked_dialog_desc_relay">No se puede acceder a Blossom. Puedes solicitar al remitente reenviar este archivo por relays Nostr (funciona sin VPN ni Blossom).</string>
+    <string name="blossom_blocked_dialog_desc_large">Blossom no está disponible y el archivo supera el límite de 50 MB de relays Nostr. Activa Tor/Orbot o VPN, o pide reenviar en 720p/480p.</string>
+    <string name="blossom_request_via_relays_btn">Solicitar por relays Nostr</string>
+    <string name="relay_media_size_limit_error">Blossom está bloqueado y el archivo supera los 50 MB. Comprime el vídeo (720p/480p) o activa Tor/Orbot o VPN.</string>
 </resources>
+

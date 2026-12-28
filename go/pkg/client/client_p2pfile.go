@@ -1070,12 +1070,7 @@ func (c *NostrClient) RetryPendingMediaUpload(sessionID string) (bool, string) {
 	foundItem.ErrorMsg = ""
 	c.mu.Unlock()
 
-	var ref *media.MediaRef
-	var upErr error
-	_ = c.WithPrivKey(func(priv []byte) error {
-		ref, upErr = media.UploadEncryptedMediaFile(ctx, c.TorMgr, "", foundItem.FilePath, foundItem.FileName, priv, hex.EncodeToString(c.PubKeyBytes), onProg)
-		return upErr
-	})
+	ref, upErr := c.uploadMediaWithFallback(ctx, foundItem.ID, foundItem.FilePath, foundItem.FileName, totalSize, nil, onProg)
 
 	c.mu.Lock()
 	delete(c.blossomUploadCancels, foundItem.ID)

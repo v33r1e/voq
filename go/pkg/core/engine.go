@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -551,9 +552,51 @@ func (e *Engine) wireClientCallbacks() {
 	}
 
 	if e.dataDir != "" || e.cacheDir != "" {
-		c.SetTempCleanupDirs(e.dataDir, e.cacheDir, filepath.Join(e.dataDir, "updates"))
+		cleanupDirs := []string{e.dataDir, e.cacheDir}
+		if e.dataDir != "" {
+			cleanupDirs = append(cleanupDirs, filepath.Join(e.dataDir, "updates"), filepath.Join(e.dataDir, "tmp"))
+		}
+		c.SetTempCleanupDirs(cleanupDirs...)
 		c.RunStartupTempCleanup()
 	}
+}
+
+// isDirWritable checks whether the process can create and remove a temp file in dir.
+func isDirWritable(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".voq-probe-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+// configureTempDir ensures TMPDIR points to an app-writable private directory
+// (preferring cacheDir, falling back to dataDir/tmp) so Go's os.TempDir() never
+// resolves to an unwritable OS default such as /data/local/tmp on Android.
+// On non-Android platforms, TMPDIR is only overridden if the current os.TempDir()
+// is unwritable, avoiding clobbering process-global TMPDIR with ephemeral test dirs.
+func configureTempDir(cacheDir, dataDir string) string {
+	tmpDir := strings.TrimSpace(cacheDir)
+	if tmpDir == "" && strings.TrimSpace(dataDir) != "" {
+		tmpDir = filepath.Join(strings.TrimSpace(dataDir), "tmp")
+	}
+	if tmpDir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(tmpDir); err == nil {
+		tmpDir = abs
+	}
+	_ = os.MkdirAll(tmpDir, 0700)
+	if runtime.GOOS == "android" || !isDirWritable(os.TempDir()) {
+		_ = os.Setenv("TMPDIR", tmpDir)
+	}
+	return tmpDir
 }
 
 // TouchUserActivity records user activity to reset the idle temp-file cleanup timer.
@@ -597,6 +640,8 @@ func (e *Engine) Init(dataDir, cacheDir string, listener EventListener) error {
 		_ = os.Setenv("NOSTR_BBS_DATA_DIR", e.dataDir)
 		storage.SetBaseDataDir(e.dataDir)
 	}
+	configureTempDir(e.cacheDir, e.dataDir)
+
 	e.privacyMu.Lock()
 	e.privacyDataDir = e.dataDir
 	e.privacyModeLoaded = false
@@ -614,6 +659,7 @@ func (e *Engine) SetDataDir(dir string) {
 	}
 	e.mu.Lock()
 	e.dataDir = dir
+	cacheDir := e.cacheDir
 	c := e.client
 	e.mu.Unlock()
 	e.privacyMu.Lock()
@@ -622,7 +668,11 @@ func (e *Engine) SetDataDir(dir string) {
 	e.privacyMu.Unlock()
 	_ = os.Setenv("HOME", dir)
 	_ = os.Setenv("NOSTR_BBS_DATA_DIR", dir)
+	tmpDir := configureTempDir(cacheDir, dir)
 	storage.SetBaseDataDir(dir)
+	if c != nil && tmpDir != "" {
+		c.SetTempCleanupDirs(dir, tmpDir, filepath.Join(dir, "updates"))
+	}
 	e.applyPrivacyModeToClient(c, false)
 }
 

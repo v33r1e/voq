@@ -11,10 +11,52 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"nostr_bbs/pkg/core"
+	"nostr_bbs/pkg/logger"
 	"nostr_bbs/pkg/media"
 )
+
+var (
+	allowedLocalMediaMu    sync.RWMutex
+	allowedLocalMediaFiles = make(map[string]bool)
+)
+
+// registerAllowedLocalMediaFile registers a specific canonical file path (e.g. a user-selected
+// outgoing attachment) so the loopback /media endpoint can stream it inline without opening
+// arbitrary directories outside allowed download roots.
+func registerAllowedLocalMediaFile(rawPath string) {
+	if rawPath == "" {
+		return
+	}
+	p := strings.TrimPrefix(rawPath, "file://")
+	p = strings.TrimPrefix(p, "file:")
+	clean := filepath.Clean(p)
+	abs, err := filepath.Abs(clean)
+	if err != nil {
+		return
+	}
+	if eval, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = eval
+	}
+	allowedLocalMediaMu.Lock()
+	if len(allowedLocalMediaFiles) >= 256 && !allowedLocalMediaFiles[abs] {
+		for k := range allowedLocalMediaFiles {
+			delete(allowedLocalMediaFiles, k)
+			break
+		}
+	}
+	allowedLocalMediaFiles[abs] = true
+	allowedLocalMediaMu.Unlock()
+}
+
+func isAllowedLocalMediaFile(resolved string) bool {
+	allowedLocalMediaMu.RLock()
+	ok := allowedLocalMediaFiles[resolved]
+	allowedLocalMediaMu.RUnlock()
+	return ok
+}
 
 func generateSessionMediaToken() string {
 	b := make([]byte, 24)
@@ -81,11 +123,13 @@ func resolveAllowedDownloadFile(rawPath string, allowedRoots []string) (string, 
 			}
 		}
 
-		inRoot := false
-		for _, root := range normalizedRoots {
-			if isPathWithinRoot(resolved, root) {
-				inRoot = true
-				break
+		inRoot := isAllowedLocalMediaFile(resolved)
+		if !inRoot {
+			for _, root := range normalizedRoots {
+				if isPathWithinRoot(resolved, root) {
+					inRoot = true
+					break
+				}
 			}
 		}
 		if !inRoot {
@@ -114,12 +158,18 @@ func newMediaHTTPHandler(token string, rootsFn func() []string) http.Handler {
 			return
 		}
 
-		// Reject untrusted cross-origin browser requests (no wildcard CORS)
-		if origin := r.Header.Get("Origin"); origin != "" &&
-			!strings.HasPrefix(origin, "http://127.0.0.1:") &&
-			!strings.HasPrefix(origin, "http://localhost:") {
-			http.Error(w, "forbidden origin", http.StatusForbidden)
-			return
+		// Reject untrusted cross-origin browser requests (allow loopback & WebView SetHtml "null" origin)
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if origin == "null" ||
+				strings.HasPrefix(origin, "http://127.0.0.1:") ||
+				strings.HasPrefix(origin, "http://localhost:") {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Vary", "Origin")
+			} else {
+				logger.Log("GUI_MEDIA", "Rejected /media request: forbidden origin %q", origin)
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
 		}
 
 		reqToken := r.URL.Query().Get("token")
@@ -127,6 +177,7 @@ func newMediaHTTPHandler(token string, rootsFn func() []string) http.Handler {
 			reqToken = r.Header.Get("X-Media-Token")
 		}
 		if token == "" || subtle.ConstantTimeCompare([]byte(reqToken), []byte(token)) != 1 {
+			logger.Log("GUI_MEDIA", "Rejected /media request: unauthorized")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -140,9 +191,11 @@ func newMediaHTTPHandler(token string, rootsFn func() []string) http.Handler {
 		foundPath, inScope, err := resolveAllowedDownloadFile(filePath, rootsFn())
 		if err != nil {
 			if !inScope {
+				logger.Log("GUI_MEDIA", "Rejected /media request: forbidden path %q", filePath)
 				http.Error(w, "forbidden path", http.StatusForbidden)
 				return
 			}
+			logger.Log("GUI_MEDIA", "Rejected /media request: file not found %q", filePath)
 			http.Error(w, "file not found", http.StatusNotFound)
 			return
 		}
