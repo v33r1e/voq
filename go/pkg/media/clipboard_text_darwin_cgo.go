@@ -34,7 +34,7 @@ static int voqWriteDarwinClipboardText(const char *data, size_t len) {
         if (!pb) return 0;
         NSString *str = @"";
         if (data && len > 0) {
-            str = [[NSString alloc] initWithBytes:data length:len encoding:NSUTF8StringEncoding];
+            str = [[[NSString alloc] initWithBytes:data length:len encoding:NSUTF8StringEncoding] autorelease];
             if (!str) return 0;
         }
         [pb clearContents];

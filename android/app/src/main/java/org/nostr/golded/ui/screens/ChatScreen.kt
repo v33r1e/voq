@@ -107,6 +107,12 @@ fun ChatScreen(
     onSendBurnImage: ((imagePath: String, ttlSeconds: Int, caption: String) -> Unit)? = null,
     onUnblurBurnImage: (suspend (msgId: String) -> ByteArray?)? = null,
     onBurnImageNow: ((msgId: String, burnId: String) -> Unit)? = null,
+    blossomStatus: String = "unknown",
+    blossomReachableCount: Int = 0,
+    blossomTotalCount: Int = 5,
+    mediaTransportMode: String = "auto",
+    onSetMediaTransportMode: ((String) -> Unit)? = null,
+    onCheckBlossom: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -122,6 +128,9 @@ fun ChatScreen(
     }
     var selectedAttachmentPath by remember { mutableStateOf<String?>(null) }
     var selectedAttachmentName by remember { mutableStateOf<String?>(null) }
+    var pendingVideoSend by remember { mutableStateOf<Triple<String, File, org.nostr.golded.util.VideoMetadata>?>(null) }
+    var videoCompressionProgress by remember { mutableStateOf<Int?>(null) }
+    var videoCompressionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var burnEnabled by remember { mutableStateOf(false) }
     var burnTTL by remember { mutableIntStateOf(10) }
     var activeBurnViewer by remember { mutableStateOf<Triple<String, BurnMediaModel, ByteArray>?>(null) }
@@ -232,7 +241,9 @@ fun ChatScreen(
                     selectedAttachmentPath = file.absolutePath
                     selectedAttachmentName = file.name
                     if (org.nostr.golded.util.VideoStorageUtils.isSaveVideoToGalleryEnabled(context)) {
-                        org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(context, file)
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(context.applicationContext, file)
+                        }
                     }
                 }
             }
@@ -892,6 +903,98 @@ fun ChatScreen(
                         )
                     }
 
+                    videoCompressionProgress?.let { pct ->
+                        org.nostr.golded.ui.components.VideoCompressionProgressBanner(
+                            progress = pct,
+                            onCancel = {
+                                videoCompressionJob?.cancel()
+                                videoCompressionJob = null
+                                videoCompressionProgress = null
+                            },
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
+                    pendingVideoSend?.let { (captionText, origVideoFile, videoMeta) ->
+                        org.nostr.golded.ui.components.VideoQualityPickerDialog(
+                            fileName = origVideoFile.name,
+                            meta = videoMeta,
+                            blossomStatus = blossomStatus,
+                            blossomReachableCount = blossomReachableCount,
+                            blossomTotalCount = blossomTotalCount,
+                            defaultRelayOnly = mediaTransportMode.equals("relay_only", ignoreCase = true),
+                            onDismiss = { pendingVideoSend = null },
+                            onConfirm = { preset, useRelayOnly ->
+                                pendingVideoSend = null
+                                val prevMode = mediaTransportMode
+                                val tempRelayOverride = useRelayOnly && !prevMode.equals("relay_only", ignoreCase = true)
+                                if (tempRelayOverride) {
+                                    onSetMediaTransportMode?.invoke("relay_only")
+                                }
+                                val replySnap = pendingReply
+                                pendingReply = null
+                                inputText = ""
+                                selectedAttachmentPath = null
+                                selectedAttachmentName = null
+
+                                videoCompressionJob?.cancel()
+                                videoCompressionJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    var sent = false
+                                    try {
+                                        var finalFile = origVideoFile
+                                        if (preset != org.nostr.golded.util.VideoQualityPreset.ORIGINAL) {
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                videoCompressionProgress = 0
+                                            }
+                                            val res = org.nostr.golded.util.VideoCompressor.compressVideo(
+                                                context = context.applicationContext,
+                                                inputFile = origVideoFile,
+                                                preset = preset,
+                                                onProgress = { p ->
+                                                    scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                        videoCompressionProgress = p
+                                                    }
+                                                }
+                                            )
+                                            finalFile = res.file
+                                            if (res.fellBackToOriginal) {
+                                                val fallbackMsg = context.getString(R.string.video_compress_fallback_notice)
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                    snackbarHostState?.showSnackbar(fallbackMsg)
+                                                }
+                                            }
+                                        }
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            videoCompressionProgress = null
+                                            if (replySnap != null && onSendMessageWithReply != null) {
+                                                onSendMessageWithReply(captionText, finalFile.absolutePath, replySnap)
+                                            } else {
+                                                onSendMessage(captionText, finalFile.absolutePath)
+                                            }
+                                            sent = true
+                                            if (chatState.messages.isNotEmpty()) {
+                                                listState.animateScrollToItem(chatState.messages.size - 1)
+                                            }
+                                        }
+                                        if (tempRelayOverride) {
+                                            // Allow Go upload worker to read relay_only mode before restoring persisted preference
+                                            kotlinx.coroutines.delay(1500L)
+                                            onSetMediaTransportMode?.invoke(prevMode)
+                                        }
+                                    } finally {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main) {
+                                            videoCompressionProgress = null
+                                            videoCompressionJob = null
+                                            if (tempRelayOverride && !sent) {
+                                                onSetMediaTransportMode?.invoke(prevMode)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -990,13 +1093,29 @@ fun ChatScreen(
                                     selectedAttachmentName = null
                                     return@IconButton
                                 }
-                                if (trimmed.isNotBlank() || !selectedAttachmentPath.isNullOrBlank()) {
+                                val attPath = selectedAttachmentPath?.trim() ?: ""
+                                if (attPath.isNotBlank() && org.nostr.golded.util.VideoCompressionPolicy.isVideoFileName(attPath)) {
+                                    val videoFile = File(attPath)
+                                    if (videoFile.exists() && videoFile.length() > 0L) {
+                                        if (blossomStatus == "unknown") {
+                                            onCheckBlossom?.invoke()
+                                        }
+                                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            val meta = org.nostr.golded.util.VideoCompressor.probeMetadata(videoFile)
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                pendingVideoSend = Triple(trimmed, videoFile, meta)
+                                            }
+                                        }
+                                        return@IconButton
+                                    }
+                                }
+                                if (trimmed.isNotBlank() || attPath.isNotBlank()) {
                                     val r = pendingReply
                                     if (r != null && onSendMessageWithReply != null) {
-                                        onSendMessageWithReply(trimmed, selectedAttachmentPath ?: "", r)
+                                        onSendMessageWithReply(trimmed, attPath, r)
                                         pendingReply = null
                                     } else {
-                                        onSendMessage(trimmed, selectedAttachmentPath ?: "")
+                                        onSendMessage(trimmed, attPath)
                                     }
                                     inputText = ""
                                     selectedAttachmentPath = null

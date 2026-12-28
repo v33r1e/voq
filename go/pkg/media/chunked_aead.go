@@ -43,8 +43,8 @@ const (
 	// MediaVersionV2 is the streaming Chunked AEAD AES-256-GCM media format.
 	MediaVersionV2 = 2
 
-	// MinChunkSize is the minimum allowed Chunked AEAD v2 plaintext chunk size (64 KiB).
-	MinChunkSize int64 = 64 * 1024
+	// MinChunkSize is the minimum allowed Chunked AEAD v2 plaintext chunk size (32 KiB, matching Nostr relay chunking).
+	MinChunkSize int64 = 32 * 1024
 	// DefaultChunkSize is the default Chunked AEAD v2 plaintext chunk size (1 MiB).
 	DefaultChunkSize int64 = 1024 * 1024
 	// MaxChunkSize is the maximum allowed Chunked AEAD v2 plaintext chunk size (4 MiB).
@@ -71,6 +71,25 @@ const (
 	chunkNonFinalAADSize      = 9
 	chunkFinalAADSize         = 17
 )
+
+// BlossomPreflightTimeout bounds HEAD existence and BUD-06 preflight probes so blocked/tarpit
+// Blossom servers fail fast instead of stalling uploads.
+var BlossomPreflightTimeout = 12 * time.Second
+
+// isTerminalBlossomStatus reports whether an HTTP status from a Blossom server is a permanent
+// rejection (size limit, auth/payment, unsupported media type) that MUST NOT trigger a second PUT.
+func isTerminalBlossomStatus(code int) bool {
+	switch code {
+	case http.StatusRequestEntityTooLarge, // 413
+		http.StatusUnauthorized,         // 401
+		http.StatusPaymentRequired,      // 402
+		http.StatusForbidden,            // 403
+		http.StatusUnsupportedMediaType: // 415
+		return true
+	default:
+		return false
+	}
+}
 
 // DefaultPlatformV2ConfirmLimit returns 256 MiB on Android and 512 MiB on Desktop platforms.
 func DefaultPlatformV2ConfirmLimit() int64 {
@@ -497,6 +516,16 @@ func UploadEncryptedMediaFileV2(ctx context.Context, torMgr *tor.TorManager, ser
 	var successfulServer string
 	attempted := make(map[string]bool)
 
+	preflightTimeout := BlossomPreflightTimeout
+	if preflightTimeout <= 0 {
+		preflightTimeout = 12 * time.Second
+	}
+
+	reqContentType := mimeType
+	if reqContentType == "" {
+		reqContentType = "application/octet-stream"
+	}
+
 	for _, s := range servers {
 		sClean := strings.TrimRight(s, "/")
 		if attempted[sClean] {
@@ -504,14 +533,23 @@ func UploadEncryptedMediaFileV2(ctx context.Context, torMgr *tor.TorManager, ser
 		}
 		attempted[sClean] = true
 
-		serverCtx, serverCancel := context.WithTimeout(ctx, serverTimeout)
 		targetBlobURL := fmt.Sprintf("%s/%s", sClean, blobHashHex)
+		targetUploadURL := fmt.Sprintf("%s/upload", sClean)
 
-		if headReq, headErr := http.NewRequestWithContext(serverCtx, http.MethodHead, targetBlobURL, nil); headErr == nil {
-			if headResp, errH := httpClient.Do(headReq); errH == nil && headResp != nil {
+		// 1. Bounded-timeout HEAD /<sha256> existence check (also detects blocked/unreachable servers fast)
+		preCtx, preCancel := context.WithTimeout(ctx, preflightTimeout)
+		if headReq, headErr := http.NewRequestWithContext(preCtx, http.MethodHead, targetBlobURL, nil); headErr == nil {
+			headReq.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
+			headResp, errH := httpClient.Do(headReq)
+			if errH != nil {
+				preCancel()
+				lastErr = fmt.Errorf("blossom server '%s' unreachable on preflight: %w", sClean, errH)
+				continue
+			}
+			if headResp != nil {
 				headResp.Body.Close()
 				if headResp.StatusCode == http.StatusOK {
-					serverCancel()
+					preCancel()
 					fullURL := ConstructMediaURLV2(targetBlobURL, keyHex, nonceHex, encRes.ChunkSize, encRes.OrigSHA256, mimeType, fileName, origSize)
 					return &MediaRef{
 						URL:         fullURL,
@@ -529,10 +567,44 @@ func UploadEncryptedMediaFileV2(ctx context.Context, torMgr *tor.TorManager, ser
 			}
 		}
 
-		targetUploadURL := fmt.Sprintf("%s/upload", sClean)
+		// 2. Bounded-timeout BUD-06 HEAD /upload preflight (catches 413/401/402/403/415 before streaming body)
+		if budReq, budErr := http.NewRequestWithContext(preCtx, http.MethodHead, targetUploadURL, nil); budErr == nil {
+			budReq.Header.Set("X-Content-Length", fmt.Sprintf("%d", encRes.BlobSize))
+			budReq.Header.Set("X-Content-Type", reqContentType)
+			budReq.Header.Set("X-SHA-256", blobHashHex)
+			budReq.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
+			if len(uploadPriv) == 32 && uploadPub != "" {
+				if authHeader, authErr := BuildBlossomAuthHeader(blobHashHex, uploadPriv, uploadPub); authErr == nil {
+					budReq.Header.Set("Authorization", authHeader)
+				}
+			}
+			budResp, errB := httpClient.Do(budReq)
+			if errB != nil {
+				preCancel()
+				lastErr = fmt.Errorf("blossom server '%s' preflight failed: %w", sClean, errB)
+				continue
+			}
+			if budResp != nil {
+				reason := strings.TrimSpace(budResp.Header.Get("X-Reason"))
+				budResp.Body.Close()
+				if isTerminalBlossomStatus(budResp.StatusCode) {
+					preCancel()
+					if reason != "" {
+						lastErr = fmt.Errorf("blossom server '%s' rejected preflight with status %d: %s", sClean, budResp.StatusCode, reason)
+					} else {
+						lastErr = fmt.Errorf("blossom server '%s' rejected preflight with status %d", sClean, budResp.StatusCode)
+					}
+					continue
+				}
+			}
+		}
+		preCancel()
+
+		// 3. Stream PUT /upload (only fallback to BUD-01 PUT /<sha256> on 404/405, never on terminal rejections or timeouts)
+		serverCtx, serverCancel := context.WithTimeout(ctx, serverTimeout)
 		r, uErr := doUpload(serverCtx, targetUploadURL)
-		if uErr != nil || (r != nil && r.StatusCode != http.StatusOK && r.StatusCode != http.StatusCreated) {
-			if r != nil && r.Body != nil {
+		if uErr == nil && r != nil && (r.StatusCode == http.StatusNotFound || r.StatusCode == http.StatusMethodNotAllowed) {
+			if r.Body != nil {
 				r.Body.Close()
 			}
 			r2, err2 := doUpload(serverCtx, targetBlobURL)
@@ -541,6 +613,9 @@ func UploadEncryptedMediaFileV2(ctx context.Context, torMgr *tor.TorManager, ser
 				uErr = nil
 			} else if r2 != nil {
 				r = r2
+				uErr = err2
+			} else {
+				r = nil
 				uErr = err2
 			}
 		}

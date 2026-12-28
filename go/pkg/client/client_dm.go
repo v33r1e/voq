@@ -417,21 +417,9 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 				c.blossomUploadCancels[sessionID] = cancel
 				c.mu.Unlock()
 
-				var ref *media.MediaRef
-				var upErr error
-				if totalSize <= media.MediaV2ThresholdBytes && len(b) > 0 {
-					csCfgOut := c.GetContentSecurityConfig(c.TorMgr != nil && !c.TorMgr.AllowDirectFallback)
-					b, fileName = media.ProcessOutboundAttachment(b, fileName, csCfgOut)
-					_ = c.WithPrivKey(func(priv []byte) error {
-						ref, upErr = media.UploadEncryptedMediaWithProgress(ctx, c.TorMgr, "", b, fileName, priv, hex.EncodeToString(c.PubKeyBytes), onProg)
-						return upErr
-					})
-				} else {
-					fileName = media.SanitizeFilename(fileName)
-					_ = c.WithPrivKey(func(priv []byte) error {
-						ref, upErr = media.UploadEncryptedMediaFile(ctx, c.TorMgr, "", filePath, fileName, priv, hex.EncodeToString(c.PubKeyBytes), onProg)
-						return upErr
-					})
+				ref, upErr := c.uploadMediaWithFallback(ctx, sessionID, filePath, fileName, totalSize, b, onProg)
+				if ref != nil && ref.FileName != "" {
+					fileName = ref.FileName
 				}
 
 				c.mu.Lock()
@@ -477,7 +465,12 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 				} else {
 					logger.Log("MEDIA_UPLOAD_ERR", "Failed to upload %s: %v", fileName, upErr)
 					isCancelled := errors.Is(upErr, context.Canceled) || (ctx.Err() == context.Canceled)
+					isPermanent := !isCancelled && media.IsPermanentUploadError(upErr)
 
+					errText := "upload failed"
+					if upErr != nil {
+						errText = upErr.Error()
+					}
 					errProg := &p2pfile.FileTransferProgress{
 						SessionID:  sessionID,
 						FileName:   fileName,
@@ -485,7 +478,7 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 						IsSender:   true,
 						IsComplete: false,
 						IsError:    !isCancelled,
-						ErrorMsg:   upErr.Error(),
+						ErrorMsg:   errText,
 					}
 					if isCancelled {
 						errProg.ErrorMsg = "Transfer cancelled by user"
@@ -495,9 +488,12 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 					if isCancelled {
 						outItem.Status = p2pfile.StatusCancelled
 						outItem.ErrorMsg = "Transfer cancelled by user"
+					} else if isPermanent {
+						outItem.Status = p2pfile.StatusError
+						outItem.ErrorMsg = errText
 					} else {
 						outItem.Status = p2pfile.StatusPending
-						outItem.ErrorMsg = fmt.Sprintf("Queued for sending (network unavailable: %v)", upErr)
+						outItem.ErrorMsg = errText
 					}
 					c.mu.Unlock()
 					if c.Storage != nil {
@@ -509,6 +505,10 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 
 					if isCancelled {
 						return false, "Transfer cancelled by user"
+					}
+					if isPermanent {
+						c.SetStatus(fmt.Sprintf("❌ Upload failed: %s", errText))
+						return false, errText
 					}
 
 					// If it was an image and upload failed, fallback to local downscaled compression
@@ -1472,9 +1472,30 @@ func parseMediaAttachment(tags [][]string, pData map[string]interface{}) *models
 	}
 }
 
-// ExtractMediaAttachmentFromURL parses a standalone Blossom v1 or v2 media URL into a models.MediaAttachment.
+// ExtractMediaAttachmentFromURL parses a standalone Blossom (v1/v2) or Nostr relay (nostr-media://) URL into a models.MediaAttachment.
 func ExtractMediaAttachmentFromURL(rawURL string) *models.MediaAttachment {
 	rawURL = strings.TrimSpace(rawURL)
+	if media.IsNostrMediaURL(rawURL) {
+		rRef, err := media.ParseNostrMediaURL(rawURL)
+		if err != nil || rRef == nil {
+			return nil
+		}
+		mRef := buildMediaRefFromRelayRef(rRef)
+		return &models.MediaAttachment{
+			URL:         mRef.URL,
+			DownloadURL: mRef.DownloadURL,
+			Version:     mRef.Version,
+			ChunkSize:   mRef.ChunkSize,
+			KeyHex:      mRef.KeyHex,
+			NonceHex:    mRef.NonceHex,
+			OriginalX:   mRef.OriginalX,
+			MimeType:    mRef.MimeType,
+			FileName:    mRef.FileName,
+			Size:        mRef.Size,
+			IsVideo:     mRef.IsVideo(),
+			IsAudio:     mRef.IsAudio(),
+		}
+	}
 	if !media.IsBlossomMediaURL(rawURL) {
 		return nil
 	}
@@ -1534,6 +1555,29 @@ func (c *NostrClient) DownloadAndDecryptMediaWithSender(mediaURL string, allowDi
 	return c.DownloadAndDecryptMediaWithConfirm(mediaURL, allowDirect, false, senderPubkey, isGroupOrEcho)
 }
 
+func isBlossomNetworkError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, media.ErrMediaSizeConfirmationRequired) ||
+		errors.Is(err, media.ErrMediaExceedsAbsoluteLimit) ||
+		errors.Is(err, context.Canceled) {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "download failed") ||
+		strings.Contains(low, "timeout") ||
+		strings.Contains(low, "deadline exceeded") ||
+		strings.Contains(low, "connection reset") ||
+		strings.Contains(low, "connection refused") ||
+		strings.Contains(low, "eof") ||
+		strings.Contains(low, "tls") ||
+		strings.Contains(low, "no such host") ||
+		strings.Contains(low, "unreachable") ||
+		strings.Contains(low, "status 5") ||
+		strings.Contains(low, "status 403")
+}
+
 // DownloadAndDecryptMediaWithConfirm downloads, decrypts, and applies trust-tier content security.
 // When confirmLarge is true, the user has explicitly accepted the size/resource warning for files
 // exceeding the platform default manual-decryption limit.
@@ -1544,8 +1588,12 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 	isStrictSecret := c.TorMgr != nil && c.TorMgr.IsStrictTorOnly()
 	effectiveAllowDirect := allowDirect && !isStrictSecret
 	isTorRunning := c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability())
+	isNostrRelayMedia := media.IsNostrMediaURL(mediaURL)
+
 	statusPrefix := "🧅 Downloading via Tor..."
-	if !isTorRunning && effectiveAllowDirect {
+	if isNostrRelayMedia {
+		statusPrefix = "📡 Downloading E2E chunks via Nostr relays..."
+	} else if !isTorRunning && effectiveAllowDirect {
 		statusPrefix = "🌐 Direct download (AES-256 E2E)..."
 	}
 	c.SetStatus(statusPrefix)
@@ -1553,10 +1601,21 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 	sessionID := fmt.Sprintf("blossom_dl_%d", time.Now().UnixNano())
 	startTime := time.Now()
 
-	parsedRef, pErr := media.ParseMediaURLWithFragment(mediaURL)
-	if pErr != nil {
-		c.SetStatus(fmt.Sprintf("❌ Invalid media URL: %v", pErr))
-		return "", pErr
+	var parsedRef *media.MediaRef
+	if isNostrRelayMedia {
+		rRef, pErr := media.ParseNostrMediaURL(mediaURL)
+		if pErr != nil {
+			c.SetStatus(fmt.Sprintf("❌ Invalid relay media URL: %v", pErr))
+			return "", pErr
+		}
+		parsedRef = buildMediaRefFromRelayRef(rRef)
+	} else {
+		var pErr error
+		parsedRef, pErr = media.ParseMediaURLWithFragment(mediaURL)
+		if pErr != nil {
+			c.SetStatus(fmt.Sprintf("❌ Invalid media URL: %v", pErr))
+			return "", pErr
+		}
 	}
 	var initialFileName string
 	var initialFileSize int64
@@ -1665,25 +1724,53 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 	var fileName string
 	var finalFileSize int64
 
-	if parsedRef != nil && parsedRef.Version == media.MediaVersionV2 {
-		tmpDecPath, ref, err := media.DownloadAndDecryptMediaV2ToFile(ctx, c.TorMgr, mediaURL, dlOpts, onProg)
+	reportDownloadErr := func(err error) (string, error) {
+		errProg := &p2pfile.FileTransferProgress{
+			SessionID:  sessionID,
+			FileName:   initialFileName,
+			IsSender:   false,
+			IsComplete: false,
+			IsError:    true,
+			ErrorMsg:   err.Error(),
+		}
+		c.mu.Lock()
+		c.LatestFileProgress = errProg
+		c.mu.Unlock()
+		if c.OnFileTransferProgress != nil {
+			c.OnFileTransferProgress(errProg)
+		}
+		c.SetStatus(fmt.Sprintf("❌ Media download error: %v", err))
+		return "", err
+	}
+
+	if isNostrRelayMedia {
+		tmpDecPath, ref, err := c.DownloadRelayMediaToFile(ctx, mediaURL, onProg)
 		if err != nil {
-			errProg := &p2pfile.FileTransferProgress{
-				SessionID:  sessionID,
-				FileName:   initialFileName,
-				IsSender:   false,
-				IsComplete: false,
-				IsError:    true,
-				ErrorMsg:   err.Error(),
+			return reportDownloadErr(err)
+		}
+		defer os.Remove(tmpDecPath)
+
+		fileName = resolveOutFileName(ref)
+		procRes, procErr := media.ProcessIncomingAttachmentFile(tmpDecPath, downloadDir, fileName, csCfg, tier, false)
+		if procErr != nil {
+			return "", fmt.Errorf("blocked by content security policy: %w", procErr)
+		}
+		targetPath = procRes.SavedPath
+		fileName = procRes.FileName
+		finalFileSize = procRes.FileSize
+	} else if parsedRef != nil && parsedRef.Version == media.MediaVersionV2 {
+		tmpDecPath, ref, err := media.DownloadAndDecryptMediaV2ToFile(ctx, c.TorMgr, mediaURL, dlOpts, onProg)
+		if err != nil && isBlossomNetworkError(err) && effectiveAllowDirect && c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability()) {
+			c.SetStatus("🧅 Blossom direct download failed — retrying via Tor...")
+			torCtx, torCancel := context.WithTimeout(tor.WithAllowDirectFallback(context.Background(), false), dlTimeout)
+			tmpDecPath, ref, err = media.DownloadAndDecryptMediaV2ToFile(torCtx, c.TorMgr, mediaURL, dlOpts, onProg)
+			torCancel()
+		}
+		if err != nil {
+			if isBlossomNetworkError(err) {
+				err = fmt.Errorf("%w: %v", media.ErrBlossomBlocked, err)
 			}
-			c.mu.Lock()
-			c.LatestFileProgress = errProg
-			c.mu.Unlock()
-			if c.OnFileTransferProgress != nil {
-				c.OnFileTransferProgress(errProg)
-			}
-			c.SetStatus(fmt.Sprintf("❌ Media download error: %v", err))
-			return "", err
+			return reportDownloadErr(err)
 		}
 		defer os.Remove(tmpDecPath)
 
@@ -1697,23 +1784,17 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 		finalFileSize = procRes.FileSize
 	} else {
 		plaintext, ref, err := media.DownloadAndDecryptMediaWithOptions(ctx, c.TorMgr, mediaURL, dlOpts, onProg)
+		if err != nil && isBlossomNetworkError(err) && effectiveAllowDirect && c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability()) {
+			c.SetStatus("🧅 Blossom direct download failed — retrying via Tor...")
+			torCtx, torCancel := context.WithTimeout(tor.WithAllowDirectFallback(context.Background(), false), dlTimeout)
+			plaintext, ref, err = media.DownloadAndDecryptMediaWithOptions(torCtx, c.TorMgr, mediaURL, dlOpts, onProg)
+			torCancel()
+		}
 		if err != nil {
-			errProg := &p2pfile.FileTransferProgress{
-				SessionID:  sessionID,
-				FileName:   initialFileName,
-				IsSender:   false,
-				IsComplete: false,
-				IsError:    true,
-				ErrorMsg:   err.Error(),
+			if isBlossomNetworkError(err) {
+				err = fmt.Errorf("%w: %v", media.ErrBlossomBlocked, err)
 			}
-			c.mu.Lock()
-			c.LatestFileProgress = errProg
-			c.mu.Unlock()
-			if c.OnFileTransferProgress != nil {
-				c.OnFileTransferProgress(errProg)
-			}
-			c.SetStatus(fmt.Sprintf("❌ Media download error: %v", err))
-			return "", err
+			return reportDownloadErr(err)
 		}
 
 		fileName = resolveOutFileName(ref)

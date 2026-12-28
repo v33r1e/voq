@@ -281,6 +281,22 @@ func (e *Engine) SaveAttachmentWithConfirm(msgID, customDestDir string, confirmL
 			b, _ := json.Marshal(res)
 			return string(b)
 		}
+		if errors.Is(err, media.ErrBlossomBlocked) {
+			var fSize int64
+			if foundMsg.MediaAttachment != nil {
+				fSize = foundMsg.MediaAttachment.Size
+			}
+			canRequestRelay := foundMsg.IsE2E && !foundMsg.IsGroupChat && fSize <= media.MaxRelayMediaBytes
+			res := map[string]interface{}{
+				"ok":                false,
+				"blossom_blocked":   true,
+				"can_request_relay": canRequestRelay,
+				"file_size":         fSize,
+				"error":             err.Error(),
+			}
+			b, _ := json.Marshal(res)
+			return string(b)
+		}
 		return fmt.Sprintf(`{"ok": false, "error": %q}`, err.Error())
 	}
 
@@ -327,7 +343,7 @@ func (e *Engine) SaveAttachmentWithConfirm(msgID, customDestDir string, confirmL
 
 	isGroupOrEcho := foundMsg.IsGroupChat || strings.EqualFold(foundMsg.Type, "ECHOMAIL")
 
-	// 2. Blossom encrypted media attachment
+	// 2. Blossom or Nostr-relay encrypted media attachment
 	if foundMsg.MediaAttachment != nil && foundMsg.MediaAttachment.URL != "" {
 		savedPath, err := c.DownloadAndDecryptMediaWithConfirm(foundMsg.MediaAttachment.URL, allowDirect, confirmLarge, foundMsg.FromPK, isGroupOrEcho)
 		if err != nil {
@@ -336,10 +352,10 @@ func (e *Engine) SaveAttachmentWithConfirm(msgID, customDestDir string, confirmL
 		return onComplete(savedPath, foundMsg.MediaAttachment.FileName)
 	}
 
-	// 2. Check if tags contain a Blossom media URL (v1 #key=...&nonce=... or v2 #v=2&k2=...)
+	// 2. Check if tags contain a Blossom or Nostr-relay media URL
 	if foundMsg.Tags != nil {
 		for _, t := range foundMsg.Tags {
-			if len(t) >= 2 && (t[0] == "url" || t[0] == "attachment" || t[0] == "image" || t[0] == "imeta") && media.IsBlossomMediaURL(t[1]) {
+			if len(t) >= 2 && (t[0] == "url" || t[0] == "attachment" || t[0] == "image" || t[0] == "imeta") && media.IsAnyEncryptedMediaURL(t[1]) {
 				savedPath, err := c.DownloadAndDecryptMediaWithConfirm(t[1], allowDirect, confirmLarge, foundMsg.FromPK, isGroupOrEcho)
 				if err == nil && savedPath != "" {
 					fName := ""
@@ -348,21 +364,21 @@ func (e *Engine) SaveAttachmentWithConfirm(msgID, customDestDir string, confirmL
 					}
 					return onComplete(savedPath, fName)
 				}
-				if errors.Is(err, media.ErrMediaSizeConfirmationRequired) {
+				if errors.Is(err, media.ErrMediaSizeConfirmationRequired) || errors.Is(err, media.ErrBlossomBlocked) {
 					return formatMediaErr(err)
 				}
 			}
 		}
 	}
 
-	// 3. Check if body contains a Blossom media URL
+	// 3. Check if body contains a Blossom or Nostr-relay media URL
 	for _, word := range strings.Fields(foundMsg.Body) {
-		if media.IsBlossomMediaURL(word) {
+		if media.IsAnyEncryptedMediaURL(word) {
 			savedPath, err := c.DownloadAndDecryptMediaWithConfirm(word, allowDirect, confirmLarge, foundMsg.FromPK, isGroupOrEcho)
 			if err == nil && savedPath != "" {
 				return onComplete(savedPath, "")
 			}
-			if errors.Is(err, media.ErrMediaSizeConfirmationRequired) {
+			if errors.Is(err, media.ErrMediaSizeConfirmationRequired) || errors.Is(err, media.ErrBlossomBlocked) {
 				return formatMediaErr(err)
 			}
 		}
@@ -559,4 +575,93 @@ func (e *Engine) UploadMedia(filePath string) (string, error) {
 	}
 	return ref.URL, nil
 }
+
+// CheckBlossomAvailabilityJSON probes configured Blossom servers and returns a JSON report
+// with status ("reachable", "degraded", "blocked"), reachable_count, total_count, and per-server probes.
+func (e *Engine) CheckBlossomAvailabilityJSON() string {
+	e.mu.RLock()
+	c := e.client
+	e.mu.RUnlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	var rep *media.BlossomAvailabilityReport
+	if c != nil {
+		rep = c.CheckBlossomAvailability(ctx)
+	} else {
+		rep = media.CheckBlossomAvailability(ctx, nil, nil)
+	}
+	b, _ := json.Marshal(rep)
+	return string(b)
+}
+
+func (e *Engine) mediaTransportModePath() string {
+	e.mu.RLock()
+	dir := e.dataDir
+	e.mu.RUnlock()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "media_transport_mode.json")
+}
+
+// GetMediaTransportMode returns the persisted media transport mode ("auto" or "relay_only").
+func (e *Engine) GetMediaTransportMode() string {
+	e.mu.RLock()
+	c := e.client
+	e.mu.RUnlock()
+	if p := e.mediaTransportModePath(); p != "" {
+		if raw, err := os.ReadFile(p); err == nil {
+			var cfg struct {
+				Mode string `json:"mode"`
+			}
+			if json.Unmarshal(raw, &cfg) == nil && cfg.Mode != "" {
+				if c != nil {
+					c.SetMediaTransportMode(cfg.Mode)
+				}
+				return cfg.Mode
+			}
+		}
+	}
+	if c != nil {
+		return c.GetMediaTransportMode()
+	}
+	return "auto"
+}
+
+// SetMediaTransportMode updates and persists the media transport mode ("auto" or "relay_only").
+func (e *Engine) SetMediaTransportMode(mode string) error {
+	norm := "auto"
+	if strings.EqualFold(strings.TrimSpace(mode), "relay_only") {
+		norm = "relay_only"
+	}
+	e.mu.RLock()
+	c := e.client
+	e.mu.RUnlock()
+	if c != nil {
+		c.SetMediaTransportMode(norm)
+	}
+	if p := e.mediaTransportModePath(); p != "" {
+		_ = os.MkdirAll(filepath.Dir(p), 0700)
+		b, _ := json.Marshal(map[string]string{"mode": norm})
+		if err := os.WriteFile(p, b, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RequestMediaViaRelays sends an authenticated E2E request to the sender of msgID
+// asking them to re-publish the <= 50 MiB attachment via Kind 30101 Nostr relay chunks.
+func (e *Engine) RequestMediaViaRelays(msgID string) error {
+	e.mu.RLock()
+	c := e.client
+	e.mu.RUnlock()
+	if c == nil {
+		return errors.New("client not ready")
+	}
+	return c.RequestMediaViaRelays(msgID)
+}
+
 

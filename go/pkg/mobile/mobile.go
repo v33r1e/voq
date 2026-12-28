@@ -929,6 +929,26 @@ func (e *Engine) DeleteTransfer(sessionID string) error {
 	return e.core.DeleteTransfer(sessionID)
 }
 
+func (e *Engine) CheckBlossomAvailability() string {
+	e.ensureCore()
+	return e.core.CheckBlossomAvailabilityJSON()
+}
+
+func (e *Engine) GetMediaTransportMode() string {
+	e.ensureCore()
+	return e.core.GetMediaTransportMode()
+}
+
+func (e *Engine) SetMediaTransportMode(mode string) error {
+	e.ensureCore()
+	return e.core.SetMediaTransportMode(mode)
+}
+
+func (e *Engine) RequestMediaViaRelays(msgID string) error {
+	e.ensureCore()
+	return e.core.RequestMediaViaRelays(msgID)
+}
+
 func (e *Engine) GetFileTransfers(direction string) string {
 	return e.core.GetFileTransfersJSON(direction)
 }

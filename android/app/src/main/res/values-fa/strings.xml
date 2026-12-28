@@ -678,4 +678,31 @@
     <string name="burn_viewer_hint">نمایش یک‌باره · هنگام بستن یا پس‌زمینه فوراً حذف می‌شود</string>
     <string name="cover_traffic_label">فعال‌سازی ترافیک پوششی (محافظت پس‌زمینه)</string>
     <string name="more_actions">اقدامات بیشتر</string>
+
+    <!-- Video Compression & Blossom / Nostr Relay Media Fallback -->
+    <string name="video_quality_dialog_title">کیفیت ویدیو</string>
+    <string name="video_quality_720p">استاندارد 720p (پیشنهادی)</string>
+    <string name="video_quality_480p">اقتصادی 480p (سریع / Tor)</string>
+    <string name="video_quality_original">اصلی (بدون فشرده‌سازی)</string>
+    <string name="video_quality_est_size">حجم تقریبی: ~%1$s</string>
+    <string name="video_compressing_progress">در حال فشرده‌سازی ویدیو: %1$d%%</string>
+    <string name="video_compress_fallback_notice">فشرده‌سازی ویدیو در این دستگاه در دسترس نیست — ارسال فایل اصلی</string>
+    <string name="video_send_via_relays_toggle">ارسال از طریق رله‌های Nostr (بدون Blossom، تا ۵۰ مگابایت)</string>
+    <string name="blossom_status_title">سرورهای رسانه Blossom</string>
+    <string name="blossom_status_checking">در حال بررسی دسترسی به Blossom...</string>
+    <string name="blossom_status_reachable">در دسترس (%1$d/%2$d)</string>
+    <string name="blossom_status_degraded">دسترسی محدود (%1$d/%2$d)</string>
+    <string name="blossom_status_blocked">مسدود / غیرقابل دسترس (%1$d/%2$d)</string>
+    <string name="blossom_status_advice_reachable">سرورهای Blossom در دسترس هستند و آپلود فایل‌ها به‌طور عادی انجام می‌شود.</string>
+    <string name="blossom_status_advice_blocked">Blossom در شبکه شما مسدود است. فایل‌های تا ۵۰ مگابایت خودکار از رله‌های Nostr ارسال می‌شوند. برای فایل‌های بزرگ‌تر 720p/480p را انتخاب کنید یا Tor/Orbot یا VPN را فعال کنید.</string>
+    <string name="blossom_check_btn">بررسی</string>
+    <string name="media_transport_title">روش ارسال رسانه</string>
+    <string name="media_transport_auto">خودکار (Blossom، جایگزین رله &lt;= ۵۰ مگابایت)</string>
+    <string name="media_transport_relay_only">فقط رله‌های Nostr (بدون Blossom، &lt;= ۵۰ مگابایت)</string>
+    <string name="blossom_blocked_dialog_title">Blossom در شبکه شما مسدود است</string>
+    <string name="blossom_blocked_dialog_desc_relay">اتصال به سرورهای Blossom ممکن نیست. می‌توانید از فرستنده بخواهید این فایل را از طریق رله‌های Nostr ارسال کند (بدون نیاز به VPN).</string>
+    <string name="blossom_blocked_dialog_desc_large">Blossom در دسترس نیست و حجم فایل بیش از ۵۰ مگابایت است. Tor/Orbot یا VPN را فعال کنید یا از فرستنده بخواهید با کیفیت 720p/480p ارسال کند.</string>
+    <string name="blossom_request_via_relays_btn">درخواست از طریق رله‌های Nostr</string>
+    <string name="relay_media_size_limit_error">Blossom مسدود است و حجم فایل بیش از ۵۰ مگابایت است. ویدیو را فشرده کنید (720p/480p) یا Tor/Orbot یا VPN را فعال کنید.</string>
 </resources>
+

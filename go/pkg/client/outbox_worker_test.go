@@ -3,12 +3,14 @@ package client
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"nostr_bbs/pkg/media"
 	"nostr_bbs/pkg/models"
 	"nostr_bbs/pkg/p2pfile"
 	"nostr_bbs/pkg/storage"
@@ -341,5 +343,33 @@ func TestOutboxWorker_ExponentialBackoff(t *testing.T) {
 		}
 	}
 }
+
+func TestOutboxWorker_PermanentUploadErrorClassification(t *testing.T) {
+	permanent := []error{
+		media.ErrRelayMediaSizeLimitExceeded,
+		fmt.Errorf("wrapped: %w", media.ErrRelayMediaSizeLimitExceeded),
+		os.ErrPermission,
+		os.ErrNotExist,
+		errors.New("open /data/local/tmp/.voq-media-up-123: permission denied"),
+		errors.New("write failed: no space left on device"),
+	}
+	for _, err := range permanent {
+		if !media.IsPermanentUploadError(err) {
+			t.Fatalf("expected IsPermanentUploadError(%v) == true", err)
+		}
+	}
+
+	transient := []error{
+		errors.New("dial tcp: i/o timeout"),
+		errors.New("connection reset by peer"),
+		errors.New("all Blossom v2 upload attempts failed: 503 Service Unavailable"),
+	}
+	for _, err := range transient {
+		if media.IsPermanentUploadError(err) {
+			t.Fatalf("expected IsPermanentUploadError(%v) == false", err)
+		}
+	}
+}
+
 
 

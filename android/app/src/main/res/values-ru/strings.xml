@@ -730,4 +730,31 @@
     <string name="burn_viewer_hint">Однократный просмотр · сгорает сразу при закрытии или сворачивании</string>
     <string name="cover_traffic_label">Включить Cover Traffic (фоновая защита трафика)</string>
     <string name="more_actions">Ещё действия</string>
+
+    <!-- Video Compression & Blossom / Nostr Relay Media Fallback -->
+    <string name="video_quality_dialog_title">Качество видео</string>
+    <string name="video_quality_720p">Стандарт 720p (Рекомендуется)</string>
+    <string name="video_quality_480p">Эконом 480p (Быстро / Tor)</string>
+    <string name="video_quality_original">Оригинал (без сжатия)</string>
+    <string name="video_quality_est_size">Примерный размер: ~%1$s</string>
+    <string name="video_compressing_progress">Сжатие видео: %1$d%%</string>
+    <string name="video_compress_fallback_notice">Сжатие видео недоступно на этом устройстве — отправляем оригинал</string>
+    <string name="video_send_via_relays_toggle">Отправить через Nostr-релеи (без Blossom, до 50 МБ)</string>
+    <string name="blossom_status_title">Медиа-серверы Blossom</string>
+    <string name="blossom_status_checking">Проверка доступности Blossom...</string>
+    <string name="blossom_status_reachable">Доступны (%1$d/%2$d)</string>
+    <string name="blossom_status_degraded">Частично заблокированы (%1$d/%2$d)</string>
+    <string name="blossom_status_blocked">Заблокированы / недоступны (%1$d/%2$d)</string>
+    <string name="blossom_status_advice_reachable">Серверы Blossom доступны. Файлы любого размера загружаются штатно.</string>
+    <string name="blossom_status_advice_blocked">Blossom заблокирован в вашей сети. Файлы до 50 МБ автоматически пойдут через Nostr-релеи. Для более крупных видео выберите 720p/480p или включите Tor/Orbot либо VPN.</string>
+    <string name="blossom_check_btn">Проверить</string>
+    <string name="media_transport_title">Транспорт доставки медиа</string>
+    <string name="media_transport_auto">Авто (Blossom, при бане -&gt; релеи &lt;= 50 МБ)</string>
+    <string name="media_transport_relay_only">Только Nostr-релеи (без Blossom, &lt;= 50 МБ)</string>
+    <string name="blossom_blocked_dialog_title">Blossom заблокирован в вашей сети</string>
+    <string name="blossom_blocked_dialog_desc_relay">Не удалось подключиться к серверам Blossom. Вы можете запросить у отправителя доставку этого файла через Nostr-релеи (работает без VPN и Blossom).</string>
+    <string name="blossom_blocked_dialog_desc_large">Серверы Blossom недоступны, а файл превышает лимит 50 МБ для Nostr-релеев. Включите Tor/Orbot или VPN, либо попросите отправителя переслать видео в 720p/480p.</string>
+    <string name="blossom_request_via_relays_btn">Запросить через Nostr-релеи</string>
+    <string name="relay_media_size_limit_error">Blossom недоступен, а файл больше 50 МБ (лимит Nostr-релеев). Сожмите видео (720p/480p) или включите Tor/Orbot либо VPN.</string>
 </resources>
+

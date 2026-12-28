@@ -11,8 +11,8 @@ android {
         applicationId = "org.nostr.golded"
         minSdk = 26
         targetSdk = 34
-        versionCode = 86
-        versionName = "1.0.86"
+        versionCode = 88
+        versionName = "1.0.88"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -153,6 +153,11 @@ dependencies {
     // QR Code generation and scanning (ZXing)
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // Hardware-accelerated video compression (Media3 Transformer)
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
     
     // Testing
     testImplementation("junit:junit:4.13.2")

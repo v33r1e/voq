@@ -955,6 +955,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 onBurnImageNow = { msgId, burnId ->
                                     viewModel.burnImageNow("dm", uiState.activeChat.target, msgId, burnId)
                                 },
+                                blossomStatus = uiState.blossomStatus,
+                                blossomReachableCount = uiState.blossomReachableCount,
+                                blossomTotalCount = uiState.blossomTotalCount,
+                                mediaTransportMode = uiState.mediaTransportMode,
+                                onSetMediaTransportMode = { mode -> viewModel.setMediaTransportMode(mode) },
+                                onCheckBlossom = { viewModel.checkBlossomAvailability() },
                                 onDeleteMessage = { id -> viewModel.deleteMessage(id) },
                                 onSaveAttachment = { id -> viewModel.saveAttachment(id, this@MainActivity) },
                                 onOpenAttachment = { id -> viewModel.openAttachment(id, this@MainActivity) },
@@ -1378,7 +1384,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                         echoSigRandomEnabled = uiState.echoSigRandomEnabled,
                                         echoSigCustomText = uiState.echoSigCustomText,
                                         onSaveEchoSignature = { rand, custom -> viewModel.setEchoSignatureSettings(rand, custom) },
-                                        onCheckClockStatus = { viewModel.checkClockStatusJson() }
+                                        onCheckClockStatus = { viewModel.checkClockStatusJson() },
+                                        blossomStatus = uiState.blossomStatus,
+                                        blossomReachableCount = uiState.blossomReachableCount,
+                                        blossomTotalCount = uiState.blossomTotalCount,
+                                        mediaTransportMode = uiState.mediaTransportMode,
+                                        onCheckBlossom = { viewModel.checkBlossomAvailability() },
+                                        onSelectMediaTransportMode = { mode -> viewModel.setMediaTransportMode(mode) }
                                     )
                                 }
                             }
@@ -1481,7 +1493,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                                 attachedFilePath = file.absolutePath
                                                 attachedFileName = file.name
                                                 if (org.nostr.golded.util.VideoStorageUtils.isSaveVideoToGalleryEnabled(this@MainActivity)) {
-                                                    org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(this@MainActivity, file)
+                                                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                                        org.nostr.golded.util.VideoStorageUtils.saveVideoToGallery(this@MainActivity.applicationContext, file)
+                                                    }
                                                 }
                                             }
                                         }
@@ -2567,6 +2581,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         },
                         containerColor = SurfaceDark,
                         shape = RoundedCornerShape(12.dp)
+                    )
+                }
+
+                uiState.pendingBlockedBlossomDownload?.let { blocked ->
+                    org.nostr.golded.ui.components.BlossomBlockedDownloadDialog(
+                        pending = blocked,
+                        onRequestViaRelays = { msgId -> viewModel.requestMediaViaRelays(msgId) },
+                        onDismiss = { viewModel.dismissBlockedBlossomDialog() }
                     )
                 }
 

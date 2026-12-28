@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' ws: wss: blob: data: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data: http://127.0.0.1:* http://localhost:*; connect-src 'self' ws: wss: blob: data: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self';">
   <title>VOQ // Voice Over Quantum</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -1028,6 +1028,26 @@
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="button" id="btn-settings-mode-secret" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="settings_mode_secret_btn">🧅 Secret (Tor-Only)</button>
               <button type="button" id="btn-settings-mode-normal" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="settings_mode_normal_btn">🌐 Normal (Clearnet)</button>
+            </div>
+          </div>
+
+          <!-- Blossom Media Servers & Transport Mode -->
+          <div id="settings-blossom-media-section" class="settings-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 16px;">📡</span>
+                <span style="font-weight: 700; font-size: 13.5px; color: var(--gold-primary, #eab308);" data-i18n="blossom_status_title">Blossom Media Servers</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span id="settings-blossom-status-badge" style="font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(148, 163, 184, 0.15); color: var(--text-muted);">—</span>
+                <button type="button" id="btn-settings-blossom-check" class="btn btn-secondary btn-sm" data-i18n="blossom_check_btn">Check</button>
+              </div>
+            </div>
+            <p id="settings-blossom-advice" class="text-muted" style="font-size: 12px; line-height: 1.45; margin-bottom: 10px;"></p>
+            <div style="font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--text-primary);" data-i18n="media_transport_title">Media Delivery Transport</div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-settings-media-auto" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="media_transport_auto">Auto (Blossom + Relay fallback)</button>
+              <button type="button" id="btn-settings-media-relay-only" class="btn btn-secondary btn-sm" style="flex: 1; font-weight: 600;" data-i18n="media_transport_relay_only">Nostr Relays Only (&lt;= 50 MB)</button>
             </div>
           </div>
 

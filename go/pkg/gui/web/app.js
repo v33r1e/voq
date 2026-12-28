@@ -2036,6 +2036,92 @@ function setupEventListeners() {
     } catch (e) {
       console.error("Failed to load privacy mode state:", e);
     }
+    initMediaTransportUI();
+  }
+
+  function updateMediaTransportBadge(mode) {
+    state.mediaTransportMode = mode === "relay_only" ? "relay_only" : "auto";
+    const btnAuto = document.getElementById("btn-settings-media-auto");
+    const btnRelay = document.getElementById("btn-settings-media-relay-only");
+    if (btnAuto) {
+      btnAuto.style.borderColor = state.mediaTransportMode === "auto" ? "#eab308" : "";
+      btnAuto.style.color = state.mediaTransportMode === "auto" ? "#eab308" : "";
+    }
+    if (btnRelay) {
+      btnRelay.style.borderColor = state.mediaTransportMode === "relay_only" ? "#10b981" : "";
+      btnRelay.style.color = state.mediaTransportMode === "relay_only" ? "#10b981" : "";
+    }
+  }
+
+  async function initMediaTransportUI() {
+    try {
+      const res = await callGo("goGetMediaTransportMode");
+      if (res && res.mode) {
+        updateMediaTransportBadge(res.mode);
+      }
+    } catch (e) {
+      console.error("Failed to load media transport mode:", e);
+    }
+  }
+
+  async function checkBlossomAvailabilityUI() {
+    const badge = document.getElementById("settings-blossom-status-badge");
+    const advice = document.getElementById("settings-blossom-advice");
+    const btn = document.getElementById("btn-settings-blossom-check");
+    if (btn) btn.disabled = true;
+    if (badge) {
+      badge.textContent = t("blossom_status_checking");
+      badge.style.color = "#eab308";
+      badge.style.background = "rgba(234, 179, 8, 0.15)";
+    }
+    try {
+      const res = await callGo("goCheckBlossomAvailability");
+      const status = (res && res.status) || "blocked";
+      const reach = (res && typeof res.reachable_count === "number") ? res.reachable_count : 0;
+      const total = (res && typeof res.total_count === "number") ? res.total_count : 0;
+      if (badge) {
+        if (status === "reachable") {
+          badge.textContent = t("blossom_status_reachable", reach, total);
+          badge.style.color = "#10b981";
+          badge.style.background = "rgba(16, 185, 129, 0.18)";
+        } else if (status === "degraded") {
+          badge.textContent = t("blossom_status_degraded", reach, total);
+          badge.style.color = "#eab308";
+          badge.style.background = "rgba(234, 179, 8, 0.15)";
+        } else {
+          badge.textContent = t("blossom_status_blocked", reach, total);
+          badge.style.color = "#ef4444";
+          badge.style.background = "rgba(239, 68, 68, 0.18)";
+        }
+      }
+      if (advice) {
+        advice.textContent = status === "reachable"
+          ? t("blossom_status_advice_reachable")
+          : t("blossom_status_advice_blocked");
+      }
+    } catch (e) {
+      console.error("Failed to check Blossom availability:", e);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function handleBlockedBlossomResponse(res, msgId) {
+    if (!res || !res.blossom_blocked) return false;
+    if (res.can_request_relay && msgId) {
+      const ok = window.confirm(`${t("blossom_blocked_dialog_title")}\n\n${t("blossom_blocked_dialog_desc_relay")}\n\n${t("blossom_request_via_relays_btn")}?`);
+      if (ok) {
+        const reqRes = await callGo("goRequestMediaViaRelays", msgId);
+        if (reqRes && reqRes.ok) {
+          if (typeof showToast === "function") showToast(t("blossom_request_via_relays_btn"));
+        } else {
+          showAppAlert(t("blossom_blocked_dialog_title"), (reqRes && reqRes.error) || t("media_download_failed"));
+        }
+      }
+    } else {
+      showAppAlert(t("blossom_blocked_dialog_title"), t("blossom_blocked_dialog_desc_large"));
+    }
+    return true;
   }
 
   const btnSettingsSecret = document.getElementById("btn-settings-mode-secret");
@@ -2044,8 +2130,24 @@ function setupEventListeners() {
   const btnOnboardNormal = document.getElementById("btn-onboard-mode-normal");
   const cardOnboardSecret = document.getElementById("onboard-card-secret");
   const cardOnboardNormal = document.getElementById("onboard-card-normal");
+  const btnSettingsBlossomCheck = document.getElementById("btn-settings-blossom-check");
+  const btnSettingsMediaAuto = document.getElementById("btn-settings-media-auto");
+  const btnSettingsMediaRelayOnly = document.getElementById("btn-settings-media-relay-only");
 
   if (btnSettingsSecret) btnSettingsSecret.addEventListener("click", () => applyDesktopPrivacyMode("secret"));
+  if (btnSettingsBlossomCheck) btnSettingsBlossomCheck.addEventListener("click", () => checkBlossomAvailabilityUI());
+  if (btnSettingsMediaAuto) {
+    btnSettingsMediaAuto.addEventListener("click", async () => {
+      const res = await callGo("goSetMediaTransportMode", "auto");
+      if (res && res.ok) updateMediaTransportBadge(res.mode);
+    });
+  }
+  if (btnSettingsMediaRelayOnly) {
+    btnSettingsMediaRelayOnly.addEventListener("click", async () => {
+      const res = await callGo("goSetMediaTransportMode", "relay_only");
+      if (res && res.ok) updateMediaTransportBadge(res.mode);
+    });
+  }
 
   async function initEchoSignatureUI() {
     try {
@@ -3605,7 +3707,9 @@ function setupEventListeners() {
         }
       } else {
         el.btnSaveAttachment.innerText = "Save";
-        alert("Error: " + (res ? res.error : "Failed to save file"));
+        if (!(await handleBlockedBlossomResponse(res, state.selectedMessage.id))) {
+          alert("Error: " + (res ? res.error : "Failed to save file"));
+        }
       }
     });
   }
@@ -6592,46 +6696,51 @@ async function loadAndPlayMedia(targetPath, isVideo, isAudio, videoEl, audioEl) 
   if (!targetPath) return;
 
   try {
-    const mediaUrl = await callGo("goGetMediaURL", targetPath);
+    const rawMediaRes = await callGo("goGetMediaURL", targetPath);
+    let mediaUrl = "";
+    if (typeof rawMediaRes === "string") {
+      mediaUrl = rawMediaRes;
+    } else if (rawMediaRes && rawMediaRes.ok && typeof rawMediaRes.url === "string") {
+      mediaUrl = rawMediaRes.url;
+    }
     const mediaStatus = document.getElementById("media-player-status");
 
     if (isVideo && videoEl) {
       if (mediaUrl) {
         videoEl.style.display = "block";
-        videoEl.crossOrigin = "anonymous";
+        videoEl.removeAttribute("crossorigin");
         if (mediaStatus) mediaStatus.innerText = "";
 
         if (videoEl._currentBlobUrl) {
           URL.revokeObjectURL(videoEl._currentBlobUrl);
           videoEl._currentBlobUrl = null;
         }
+        videoEl._triedBlobFallback = false;
 
-        // Attempt 1: Fetch over loopback and create Blob URL for native WebKit in-app playback
-        try {
-          const resp = await fetch(mediaUrl);
-          if (resp.ok) {
-            const blob = await resp.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            videoEl._currentBlobUrl = blobUrl;
-            videoEl.src = blobUrl;
-            videoEl.onerror = (e) => {
-              console.warn("Blob video error:", videoEl.error);
-              if (mediaStatus) mediaStatus.innerText = t("media_playback_unsupported");
-            };
-            try { videoEl.load(); } catch (_) {}
+        // Attempt 1: Direct loopback HTTP Range streaming (required by macOS WKWebView AVFoundation for MP4)
+        videoEl.onerror = async () => {
+          if (videoEl._triedBlobFallback) {
+            console.warn("Video playback error after fallback:", videoEl.error);
+            if (mediaStatus) mediaStatus.innerText = t("media_playback_unsupported");
             return;
           }
-        } catch (fetchErr) {
-          console.warn("Media fetch for blob failed, falling back to direct stream:", fetchErr);
-        }
-
-        // Attempt 2: Direct streaming via mediaUrl
-        videoEl.src = mediaUrl;
-        videoEl.onerror = () => {
-          if (mediaStatus) {
-            mediaStatus.innerText = t("media_playback_unsupported");
+          videoEl._triedBlobFallback = true;
+          try {
+            const resp = await fetch(mediaUrl);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              videoEl._currentBlobUrl = blobUrl;
+              videoEl.src = blobUrl;
+              try { videoEl.load(); } catch (_) {}
+              return;
+            }
+          } catch (fetchErr) {
+            console.warn("Media blob fallback failed:", fetchErr);
           }
+          if (mediaStatus) mediaStatus.innerText = t("media_playback_unsupported");
         };
+        videoEl.src = mediaUrl;
         try { videoEl.load(); } catch (_) {}
       } else {
         videoEl.style.display = "none";
@@ -6642,26 +6751,28 @@ async function loadAndPlayMedia(targetPath, isVideo, isAudio, videoEl, audioEl) 
     if (isAudio && audioEl) {
       if (mediaUrl) {
         audioEl.style.display = "block";
-        audioEl.crossOrigin = "anonymous";
+        audioEl.removeAttribute("crossorigin");
         if (audioEl._currentBlobUrl) {
           URL.revokeObjectURL(audioEl._currentBlobUrl);
           audioEl._currentBlobUrl = null;
         }
-
-        try {
-          const resp = await fetch(mediaUrl);
-          if (resp.ok) {
-            const blob = await resp.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            audioEl._currentBlobUrl = blobUrl;
-            audioEl.src = blobUrl;
-            try { audioEl.load(); } catch (_) {}
-            return;
+        audioEl._triedBlobFallback = false;
+        audioEl.onerror = async () => {
+          if (audioEl._triedBlobFallback) return;
+          audioEl._triedBlobFallback = true;
+          try {
+            const resp = await fetch(mediaUrl);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              audioEl._currentBlobUrl = blobUrl;
+              audioEl.src = blobUrl;
+              try { audioEl.load(); } catch (_) {}
+            }
+          } catch (fetchErr) {
+            console.warn("Audio blob fallback failed:", fetchErr);
           }
-        } catch (fetchErr) {
-          console.warn("Audio fetch for blob failed, falling back to direct stream:", fetchErr);
-        }
-
+        };
         audioEl.src = mediaUrl;
         try { audioEl.load(); } catch (_) {}
         return;
@@ -7862,9 +7973,12 @@ async function loadChatHistory(forceScroll) {
     let mediaHtml = "";
     const hasLocalPath = Boolean(m.attachment_path);
     if (isVideo) {
-      const playableSrc = (m.image_url && (m.image_url.startsWith("data:video/") || m.image_url.startsWith("http://") || m.image_url.startsWith("https://"))) ? m.image_url : "";
+      const isRawPlayableUrl = m.image_url && !hasLocalPath &&
+        (m.image_url.startsWith("data:video/") ||
+          ((m.image_url.startsWith("http://127.0.0.1:") || m.image_url.startsWith("http://localhost:")) && !m.image_url.includes("#")));
+      const playableSrc = isRawPlayableUrl ? m.image_url : "";
       const videoPlayerHtml = `
-        <video controls playsinline class="chat-inline-video" style="max-width: 100%; max-height: 240px; border-radius: 6px; background: #000; margin-bottom: 6px; ${playableSrc || hasLocalPath ? '' : 'display: none;'}" ${playableSrc ? `src="${playableSrc}"` : ''} ${hasLocalPath ? `data-path="${escapeHtml(m.attachment_path)}"` : ''}></video>
+        <video controls playsinline preload="metadata" class="chat-inline-video" style="max-width: 100%; max-height: 240px; border-radius: 6px; background: #000; margin-bottom: 6px; ${playableSrc || hasLocalPath ? '' : 'display: none;'}" ${playableSrc ? `src="${playableSrc}"` : ''} ${hasLocalPath ? `data-path="${escapeHtml(m.attachment_path)}"` : ''}></video>
       `;
       mediaHtml = `
         <div class="chat-msg-att-card chat-video-card" style="display: flex; flex-direction: column; gap: 6px; background: rgba(0,0,0,0.25); border: 1px solid rgba(245,158,11,0.2); border-radius: 8px; padding: 8px 10px; margin-top: 6px;">
@@ -8061,6 +8175,9 @@ async function loadChatHistory(forceScroll) {
                     loadChatHistory(false);
                     return;
                   }
+                }
+                if (await handleBlockedBlossomResponse(check, msgId)) {
+                  return;
                 }
                 showAppAlert(t("media_download_error_title"), errText || t("media_download_failed"));
               } else if (attempts >= 45) {
@@ -8564,16 +8681,29 @@ document.addEventListener("keydown", (e) => {
       let selStart = 0;
       let selEnd = 0;
       let hasValue = false;
+      let canSelectRange = false;
 
       if (isCE) {
         const sel = window.getSelection();
         selectedText = sel ? sel.toString() : "";
         hasValue = (inputTarget.textContent || "").length > 0;
       } else {
-        selStart = inputTarget.selectionStart ?? inputTarget.value.length;
-        selEnd = inputTarget.selectionEnd ?? inputTarget.value.length;
-        selectedText = inputTarget.value.substring(selStart, selEnd);
-        hasValue = inputTarget.value.length > 0;
+        const val = inputTarget.value || "";
+        hasValue = val.length > 0;
+        try {
+          if (typeof inputTarget.selectionStart === "number" && typeof inputTarget.selectionEnd === "number") {
+            canSelectRange = true;
+            selStart = inputTarget.selectionStart;
+            selEnd = inputTarget.selectionEnd;
+            selectedText = val.substring(selStart, selEnd);
+          } else {
+            selStart = val.length;
+            selEnd = val.length;
+          }
+        } catch (_) {
+          selStart = val.length;
+          selEnd = val.length;
+        }
       }
 
       const hasSelection = selectedText.length > 0;
@@ -8584,11 +8714,13 @@ document.addEventListener("keydown", (e) => {
           if (isCE) {
             document.execCommand("delete");
             inputTarget.dispatchEvent(new Event("input", { bubbles: true }));
-          } else {
+          } else if (canSelectRange) {
             const before = inputTarget.value.substring(0, selStart);
             const after = inputTarget.value.substring(selEnd);
             inputTarget.value = before + after;
-            inputTarget.selectionStart = inputTarget.selectionEnd = selStart;
+            try {
+              inputTarget.selectionStart = inputTarget.selectionEnd = selStart;
+            } catch (_) {}
             inputTarget.dispatchEvent(new Event("input", { bubbles: true }));
             if (inputTarget === el.chatInputText) {
               adjustChatInputHeight();
@@ -8605,21 +8737,27 @@ document.addEventListener("keydown", (e) => {
 
       if (isEditable) {
         addItem(menu, ctxTr("ctx_paste", "Paste"), false, async () => {
-          if (document.activeElement !== inputTarget && typeof inputTarget.focus === "function") {
-            inputTarget.focus();
-          }
-          if (!isCE) {
-            inputTarget.selectionStart = selStart;
-            inputTarget.selectionEnd = selEnd;
-          }
-          const scope = getComposerPasteScope(inputTarget);
-          if (scope && window.voqEnhancements && typeof window.voqEnhancements.tryPasteImageForScope === "function") {
-            const pastedImg = await window.voqEnhancements.tryPasteImageForScope(scope);
-            if (pastedImg) return;
-          }
-          const res = await callGo("goClipboardGet");
-          if (res && res.text) {
-            insertPastedText(inputTarget, res.text);
+          try {
+            if (document.activeElement !== inputTarget && typeof inputTarget.focus === "function") {
+              inputTarget.focus();
+            }
+            if (!isCE && canSelectRange) {
+              try {
+                inputTarget.selectionStart = selStart;
+                inputTarget.selectionEnd = selEnd;
+              } catch (_) {}
+            }
+            const scope = getComposerPasteScope(inputTarget);
+            if (scope && window.voqEnhancements && typeof window.voqEnhancements.tryPasteImageForScope === "function") {
+              const pastedImg = await window.voqEnhancements.tryPasteImageForScope(scope);
+              if (pastedImg) return;
+            }
+            const res = await callGo("goClipboardGet");
+            if (res && res.text) {
+              insertPastedText(inputTarget, res.text);
+            }
+          } catch (err) {
+            console.warn("Context menu paste failed:", err);
           }
         });
       }

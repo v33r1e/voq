@@ -89,6 +89,12 @@ fun SettingsScreen(
     echoSigCustomText: String = "",
     onSaveEchoSignature: (Boolean, String) -> Unit = { _, _ -> },
     onCheckClockStatus: () -> String = { """{"state":"local","status":"unknown","synced":false,"offset_sec":0,"relay_count":0,"last_sync_ts":0}""" },
+    blossomStatus: String = "unknown",
+    blossomReachableCount: Int = 0,
+    blossomTotalCount: Int = 5,
+    mediaTransportMode: String = "auto",
+    onCheckBlossom: () -> Unit = {},
+    onSelectMediaTransportMode: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hasTorProxy = (isTorRunning || isTorConnected) && torProxyAddr.isNotBlank()
@@ -391,6 +397,119 @@ fun SettingsScreen(
                                     text = stringResource(R.string.orbot_not_installed_hint),
                                     fontSize = 11.sp,
                                     color = TextMuted
+                                )
+                            }
+                        }
+                    }
+
+                    // Blossom Media Servers Availability & Media Delivery Transport Card
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceDark)
+                            .border(1.dp, SurfaceCardBorder, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🌐 ${stringResource(R.string.blossom_status_title)}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldPrimary,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            TextButton(
+                                onClick = onCheckBlossom,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.blossom_check_btn),
+                                    color = GoldPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+
+                        val (statusLabel, statusColor, adviceText) = when (blossomStatus) {
+                            "checking" -> Triple(stringResource(R.string.blossom_status_checking), GoldPrimary, "")
+                            "reachable" -> Triple(
+                                stringResource(R.string.blossom_status_reachable, blossomReachableCount, blossomTotalCount),
+                                TorGreen,
+                                stringResource(R.string.blossom_status_advice_reachable)
+                            )
+                            "degraded" -> Triple(
+                                stringResource(R.string.blossom_status_degraded, blossomReachableCount, blossomTotalCount),
+                                GoldPrimary,
+                                stringResource(R.string.blossom_status_advice_blocked)
+                            )
+                            "blocked" -> Triple(
+                                stringResource(R.string.blossom_status_blocked, blossomReachableCount, blossomTotalCount),
+                                AccentCrimson,
+                                stringResource(R.string.blossom_status_advice_blocked)
+                            )
+                            else -> Triple(stringResource(R.string.blossom_check_btn), TextMuted, "")
+                        }
+
+                        Text(
+                            text = statusLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = statusColor
+                        )
+                        if (adviceText.isNotBlank()) {
+                            Text(
+                                text = adviceText,
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                lineHeight = 15.sp
+                            )
+                        }
+
+                        HorizontalDivider(color = SurfaceCardBorder)
+
+                        Text(
+                            text = stringResource(R.string.media_transport_title),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = TextPrimary
+                        )
+                        val transportOptions = listOf(
+                            "auto" to stringResource(R.string.media_transport_auto),
+                            "relay_only" to stringResource(R.string.media_transport_relay_only)
+                        )
+                        transportOptions.forEach { (modeKey, modeLabel) ->
+                            val selected = mediaTransportMode.equals(modeKey, ignoreCase = true)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (selected) GoldPrimary.copy(alpha = 0.14f) else BackgroundDark)
+                                    .border(1.dp, if (selected) GoldPrimary else SurfaceCardBorder, RoundedCornerShape(6.dp))
+                                    .clickable { onSelectMediaTransportMode(modeKey) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { onSelectMediaTransportMode(modeKey) },
+                                    colors = RadioButtonDefaults.colors(selectedColor = GoldPrimary, unselectedColor = TextMuted),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = modeLabel,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (selected) GoldPrimary else TextSecondary
                                 )
                             }
                         }

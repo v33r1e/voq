@@ -34,10 +34,14 @@ type (
 
 var (
 	ErrSecretGroupLastAdminHandoverRequired = secretgroups.ErrLastAdminHandoverRequired
+	ErrBlossomBlocked                       = media.ErrBlossomBlocked
 	IsBlossomMediaURL                       = media.IsBlossomMediaURL
+	IsNostrMediaURL                         = media.IsNostrMediaURL
+	IsEncryptedMediaURL                     = media.IsAnyEncryptedMediaURL
 )
 
 const (
+	MaxRelayMediaBytes             = media.MaxRelayMediaBytes
 	FileTransferDirIncoming        = p2pfile.DirIncoming
 	FileTransferDirOutgoing        = p2pfile.DirOutgoing
 	FileTransferStatusPending      = p2pfile.StatusPending

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"nostr_bbs/pkg/models"
 	"nostr_bbs/pkg/tor"
@@ -153,7 +154,7 @@ func TestChunkedAEAD_RejectsTamperingAndInvalidParams(t *testing.T) {
 	}
 
 	// 6. Out-of-range chunk sizes rejected before allocation
-	for _, badCS := range []int64{-1, 0, 32 * 1024, MinChunkSize - 1, MaxChunkSize + 1, 100 * 1024 * 1024} {
+	for _, badCS := range []int64{-1, 0, 16 * 1024, MinChunkSize - 1, MaxChunkSize + 1, 100 * 1024 * 1024} {
 		if _, err := DecryptStreamChunkedAEAD(bytes.NewReader(ct), io.Discard, res.Key, res.Nonce, badCS, origSize, res.OrigSHA256); err == nil {
 			t.Fatalf("expected out-of-range cs=%d to be rejected", badCS)
 		}
@@ -554,3 +555,174 @@ func TestMediaV2_LimitsSSRFAndExecutableGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
+	origServers := DefaultBlossomServers
+	origPreflight := BlossomPreflightTimeout
+	t.Cleanup(func() {
+		DefaultBlossomServers = origServers
+		BlossomPreflightTimeout = origPreflight
+	})
+	BlossomPreflightTimeout = 2 * time.Second
+
+	tmpDir := t.TempDir()
+	srcPath := filepath.Join(tmpDir, "clip.mp4")
+	if err := os.WriteFile(srcPath, bytes.Repeat([]byte("V"), 96*1024), 0600); err != nil {
+		t.Fatalf("write src: %v", err)
+	}
+
+	terminalStatuses := []int{
+		http.StatusRequestEntityTooLarge, // 413
+		http.StatusUnauthorized,          // 401
+		http.StatusPaymentRequired,       // 402
+		http.StatusForbidden,             // 403
+		http.StatusUnsupportedMediaType,  // 415
+	}
+
+	for _, status := range terminalStatuses {
+		t.Run(fmt.Sprintf("preflight_reject_%d", status), func(t *testing.T) {
+			var putCount atomic.Int32
+			var headUploadCount atomic.Int32
+			rejectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodHead:
+					if strings.HasSuffix(r.URL.Path, "/upload") {
+						headUploadCount.Add(1)
+						w.Header().Set("X-Reason", "rejected in preflight")
+						w.WriteHeader(status)
+						return
+					}
+					w.WriteHeader(http.StatusNotFound)
+				case http.MethodPut:
+					putCount.Add(1)
+					w.WriteHeader(status)
+				}
+			}))
+			defer rejectSrv.Close()
+
+			var okPutCount atomic.Int32
+			okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodHead:
+					if strings.HasSuffix(r.URL.Path, "/upload") {
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					w.WriteHeader(http.StatusNotFound)
+				case http.MethodPut:
+					okPutCount.Add(1)
+					_, _ = io.Copy(io.Discard, r.Body)
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"url":"` + "http://" + r.Host + "/okblob" + `"}`))
+				}
+			}))
+			defer okSrv.Close()
+
+			DefaultBlossomServers = []string{rejectSrv.URL, okSrv.URL}
+			ref, err := UploadEncryptedMediaFileV2(context.Background(), &tor.TorManager{}, "", srcPath, "clip.mp4", MinChunkSize, nil, "", nil)
+			if err != nil {
+				t.Fatalf("expected failover to okSrv, got err: %v", err)
+			}
+			if ref == nil || !strings.Contains(ref.DownloadURL, "/okblob") {
+				t.Fatalf("expected okSrv URL, got %+v", ref)
+			}
+			if headUploadCount.Load() != 1 {
+				t.Fatalf("expected 1 HEAD /upload on rejectSrv, got %d", headUploadCount.Load())
+			}
+			if putCount.Load() != 0 {
+				t.Fatalf("expected 0 PUTs on rejectSrv after preflight %d, got %d", status, putCount.Load())
+			}
+			if okPutCount.Load() != 1 {
+				t.Fatalf("expected 1 PUT on okSrv, got %d", okPutCount.Load())
+			}
+		})
+
+		t.Run(fmt.Sprintf("put_reject_%d_no_duplicate_put", status), func(t *testing.T) {
+			var putCount atomic.Int32
+			rejectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodHead:
+					// Server does not implement BUD-06 HEAD /upload (returns 405), so client tries PUT /upload
+					if strings.HasSuffix(r.URL.Path, "/upload") {
+						w.WriteHeader(http.StatusMethodNotAllowed)
+						return
+					}
+					w.WriteHeader(http.StatusNotFound)
+				case http.MethodPut:
+					putCount.Add(1)
+					_, _ = io.Copy(io.Discard, r.Body)
+					w.WriteHeader(status)
+				}
+			}))
+			defer rejectSrv.Close()
+
+			DefaultBlossomServers = []string{rejectSrv.URL}
+			_, err := UploadEncryptedMediaFileV2(context.Background(), &tor.TorManager{}, "", srcPath, "clip.mp4", MinChunkSize, nil, "", nil)
+			if err == nil {
+				t.Fatalf("expected error on terminal PUT status %d", status)
+			}
+			if putCount.Load() != 1 {
+				t.Fatalf("expected exactly 1 PUT (no duplicate PUT /<sha256>) on status %d, got %d", status, putCount.Load())
+			}
+		})
+	}
+}
+
+func TestUploadV2TarpitFastFailover(t *testing.T) {
+	origServers := DefaultBlossomServers
+	origPreflight := BlossomPreflightTimeout
+	t.Cleanup(func() {
+		DefaultBlossomServers = origServers
+		BlossomPreflightTimeout = origPreflight
+	})
+	BlossomPreflightTimeout = 250 * time.Millisecond
+
+	tmpDir := t.TempDir()
+	srcPath := filepath.Join(tmpDir, "clip.mp4")
+	if err := os.WriteFile(srcPath, bytes.Repeat([]byte("T"), 96*1024), 0600); err != nil {
+		t.Fatalf("write src: %v", err)
+	}
+
+	tarpitRelease := make(chan struct{})
+	tarpitSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-tarpitRelease:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(tarpitRelease)
+		tarpitSrv.Close()
+	}()
+
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodHead:
+			if strings.HasSuffix(r.URL.Path, "/upload") {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case http.MethodPut:
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"url":"` + "http://" + r.Host + "/fastok" + `"}`))
+		}
+	}))
+	defer okSrv.Close()
+
+	DefaultBlossomServers = []string{tarpitSrv.URL, okSrv.URL}
+	start := time.Now()
+	ref, err := UploadEncryptedMediaFileV2(context.Background(), &tor.TorManager{}, "", srcPath, "clip.mp4", MinChunkSize, nil, "", nil)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("expected fast failover past tarpit server, got: %v", err)
+	}
+	if ref == nil || !strings.Contains(ref.DownloadURL, "/fastok") {
+		t.Fatalf("expected okSrv URL, got %+v", ref)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected fast failover under 2s, took %v", elapsed)
+	}
+}
+
