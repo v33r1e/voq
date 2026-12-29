@@ -146,8 +146,13 @@ type NostrClient struct {
 	UpdateProgress         map[string]interface{}
 	updateDownloading      atomic.Bool
 	updateChunksMu         sync.RWMutex
-	updateChunks           map[string]*updater.ChunkPayload
-	OnUpdateAvailable      func(manifest *updater.UpdateManifest, signers []string)
+	updateChunks            map[string]*updater.ChunkPayload
+	OnUpdateAvailable       func(manifest *updater.UpdateManifest, signers []string)
+	githubFallbackInFlight  atomic.Bool
+	lastGitHubFallbackCheck time.Time
+	endpointsApplyMu        sync.Mutex
+	LatestEndpointsManifest *updater.NetworkEndpointsManifest
+	signedFallbackRelays    []string
 
 
 	// Performance Caching for TUI Tree
@@ -191,15 +196,17 @@ type NostrClient struct {
 	dirPollOffset          int
 
 	// Outbox & Pending Message Delivery
-	outboxPendingEvents  map[string]*models.Event
-	outboxEventToMsgID   map[string]string
-	outboxLastSent       map[string]time.Time
-	recentOutboundEvents map[string]*models.Event
-	recentOutboundAcks   map[string]map[string]bool
-	outboxWakeChan       chan struct{}
-	outboxMu             sync.RWMutex
-	confirmChans         map[string][]chan struct{}
-	confirmMu            sync.Mutex
+	outboxPendingEvents   map[string]*models.Event
+	outboxEventToMsgID    map[string]string
+	outboxLastSent        map[string]time.Time
+	outboxConfirmedEvents map[string]bool
+	outboxFailedEvents    map[string]bool
+	recentOutboundEvents  map[string]*models.Event
+	recentOutboundAcks    map[string]map[string]bool
+	outboxWakeChan        chan struct{}
+	outboxMu              sync.RWMutex
+	confirmChans          map[string][]chan struct{}
+	confirmMu             sync.Mutex
 
 	periodicLoopsStarted   bool
 	lastRelayDiscoveryTime time.Time
@@ -744,6 +751,7 @@ func NewNostrClientWithNetwork(profileName, areaName string, useTor bool, networ
 		}
 		return "", nil
 	})
+	c.wireSecretGroupsMediaTransport()
 	c.SecretGroups.SetCallbacks(
 		func(msg *secretgroups.GroupMessage) {
 			// On incoming or outgoing secret group message
@@ -1342,6 +1350,7 @@ func (c *NostrClient) SwitchProfile(profileName, networkKey string) error {
 			func(st secretgroups.VoiceRoomState) {},
 		)
 	}
+	c.wireSecretGroupsMediaTransport()
 
 	// 3. Start/reconcile relays according to new profile config
 	go c.StartRelays()

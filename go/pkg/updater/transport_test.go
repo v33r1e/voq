@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestChunkCreationAndEventParsing(t *testing.T) {
@@ -263,4 +264,150 @@ func TestDownloadArtifactSkipsBlossomWhenURLsEmptyAndChunksPresent(t *testing.T)
 		t.Fatalf("expected 0 Blossom HTTP calls when URLs is empty and Nostr chunks succeed, got %d", httpCalls)
 	}
 }
+
+func TestDownloadArtifact_StallWatchdogFailsFastAndSlowActiveStreamSucceeds(t *testing.T) {
+	data := bytes.Repeat([]byte("VOQ-ACTIVE-STREAM-DATA-"), 2048) // ~46 KiB
+	h256 := sha256.Sum256(data)
+	h512 := sha3.Sum512(data)
+
+	// 1. Stalled mirror: sends first 4 KiB then hangs indefinitely; must fail at ~150ms watchdog and fall over to healthy mirror.
+	stalledSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data[:4096])
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer stalledSrv.Close()
+
+	// 2. Slow active mirror: streams small slices every 40ms for ~320ms total (> 2x watchdog timeout of 150ms).
+	slowActiveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(data)))
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		chunk := len(data) / 8
+		for off := 0; off < len(data); off += chunk {
+			end := off + chunk
+			if end > len(data) {
+				end = len(data)
+			}
+			_, _ = w.Write(data[off:end])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}))
+	defer slowActiveSrv.Close()
+
+	art := &ArtifactDescriptor{
+		Platform: "linux-amd64",
+		FileName: "voq_linux_amd64",
+		Size:     int64(len(data)),
+		SHA256:   hex.EncodeToString(h256[:]),
+		SHA3_512: hex.EncodeToString(h512[:]),
+		URLs:     []string{stalledSrv.URL, slowActiveSrv.URL},
+	}
+
+	dest := filepath.Join(t.TempDir(), "voq_linux_amd64")
+	start := time.Now()
+	err := DownloadArtifactToFileWithOptions(context.Background(), art, dest, nil, DownloadOptions{
+		MirrorStallTimeout: 150 * time.Millisecond,
+		MirrorMaxDuration:  5 * time.Second,
+	}, nil, nil)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("expected stalled mirror to fail over to slow active mirror, got error: %v", err)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("stalled mirror took too long to fail over: %v", elapsed)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("downloaded bytes mismatch after stall failover (err=%v)", err)
+	}
+}
+
+func TestDownloadArtifact_RawUncompressedMirrorWhenManifestGzippedAndOversizedRejected(t *testing.T) {
+	// Highly compressible binary where gzip CompressedSize << raw uncompressed Size (mirrors GitHub Releases raw desktop binary).
+	raw := bytes.Repeat([]byte("VOQ-DESKTOP-ELF-PAYLOAD-0123456789-"), 1500) // ~52.5 KiB
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write(raw)
+	_ = gw.Close()
+	if gzBuf.Len() >= len(raw)/2 {
+		t.Fatalf("expected compressed size (%d) << raw size (%d)", gzBuf.Len(), len(raw))
+	}
+
+	h256 := sha256.Sum256(raw)
+	h512 := sha3.Sum512(raw)
+
+	rawMirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(raw)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	}))
+	defer rawMirror.Close()
+
+	art := &ArtifactDescriptor{
+		Platform:       "darwin-arm64",
+		FileName:       "voq_darwin_arm64",
+		Size:           int64(len(raw)),
+		SHA256:         hex.EncodeToString(h256[:]),
+		SHA3_512:       hex.EncodeToString(h512[:]),
+		GzipCompressed: true,
+		CompressedSize: int64(gzBuf.Len()),
+		URLs:           []string{rawMirror.URL},
+	}
+
+	dest := filepath.Join(t.TempDir(), "voq_darwin_arm64")
+	if err := DownloadArtifactToFile(context.Background(), art, dest, nil, nil); err != nil {
+		t.Fatalf("expected raw uncompressed HTTP mirror to succeed when manifest has GzipCompressed=true, got: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, raw) {
+		t.Fatalf("raw mirror bytes mismatch (err=%v)", err)
+	}
+
+	// Oversized raw payload (1 byte larger than signed Size) MUST be rejected.
+	oversizedRaw := append(append([]byte{}, raw...), byte('X'))
+	oversizedRawSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(oversizedRaw)
+	}))
+	defer oversizedRawSrv.Close()
+
+	// Oversized gzipped payload (larger than signed CompressedSize) MUST be rejected.
+	oversizedGz := append(append([]byte{}, gzBuf.Bytes()...), bytes.Repeat([]byte{0x00}, 2048)...)
+	oversizedGzSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(oversizedGz)
+	}))
+	defer oversizedGzSrv.Close()
+
+	origMirrors := DefaultBlossomMirrors
+	DefaultBlossomMirrors = nil
+	defer func() { DefaultBlossomMirrors = origMirrors }()
+
+	for _, tc := range []struct {
+		name string
+		url  string
+	}{
+		{"oversized_raw", oversizedRawSrv.URL},
+		{"oversized_gzip", oversizedGzSrv.URL},
+	} {
+		badArt := *art
+		badArt.URLs = []string{tc.url}
+		badDest := filepath.Join(t.TempDir(), tc.name)
+		if err := DownloadArtifactToFile(context.Background(), &badArt, badDest, nil, nil); err == nil {
+			t.Fatalf("expected %s mirror to be rejected", tc.name)
+		}
+		if _, statErr := os.Stat(badDest); !os.IsNotExist(statErr) {
+			t.Fatalf("expected no retained file for rejected %s mirror", tc.name)
+		}
+	}
+}
+
 

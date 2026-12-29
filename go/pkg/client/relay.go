@@ -475,6 +475,14 @@ func (w *WSConn) Close() {
 	}
 }
 
+const (
+	// Bulk-stall DPI detection thresholds (e.g. ~16 KiB per-TCP-flow cutoff).
+	bulkStallMinBytes  int64 = 8 * 1024
+	bulkStallMaxBytes  int64 = 22 * 1024
+	bulkHealthyBytes   int64 = 32 * 1024
+	bulkThrottleWindow       = 30 * time.Minute
+)
+
 // Relay Connection
 type RelayConnection struct {
 	URL                     string
@@ -493,9 +501,153 @@ type RelayConnection struct {
 	lastAuthTime            time.Time
 	activeSubs              map[string]bool
 	eoseSubs                map[string]bool
+	rxBytesSinceConnect     int64
+	txBytesSinceConnect     int64
+	bulkStallStreak         int
+	bulkThrottledUntil      time.Time
 	sendRawFunc             func(interface{}) error
 	tlsConfigOverride       *tls.Config
 	mu                      sync.Mutex
+}
+
+// IsBulkThrottled reports whether this relay is currently penalized for ~16 KiB per-flow bulk stalls.
+func (rc *RelayConnection) IsBulkThrottled() bool {
+	if rc == nil {
+		return false
+	}
+	rc.mu.Lock()
+	until := rc.bulkThrottledUntil
+	rc.mu.Unlock()
+	return !until.IsZero() && time.Now().Before(until)
+}
+
+// MarkBulkThrottled temporarily marks this relay as bulk-throttled for cooldown (default 30m).
+func (rc *RelayConnection) MarkBulkThrottled(cooldown time.Duration) {
+	if rc == nil {
+		return
+	}
+	if cooldown <= 0 {
+		cooldown = bulkThrottleWindow
+	}
+	rc.mu.Lock()
+	rc.bulkStallStreak++
+	rc.bulkThrottledUntil = time.Now().Add(cooldown)
+	rc.mu.Unlock()
+}
+
+// ClearBulkThrottled resets bulk-stall penalties on this relay.
+func (rc *RelayConnection) ClearBulkThrottled() {
+	if rc == nil {
+		return
+	}
+	rc.mu.Lock()
+	rc.bulkStallStreak = 0
+	rc.bulkThrottledUntil = time.Time{}
+	rc.mu.Unlock()
+}
+
+// RecordConnBytes updates per-connection rx/tx counters and clears bulk-stall penalties
+// once a connection cleanly transfers beyond bulkHealthyBytes (> 32 KiB).
+func (rc *RelayConnection) RecordConnBytes(rxDelta, txDelta int64) {
+	if rc == nil || (rxDelta <= 0 && txDelta <= 0) {
+		return
+	}
+	rc.mu.Lock()
+	if rxDelta > 0 {
+		rc.rxBytesSinceConnect += rxDelta
+	}
+	if txDelta > 0 {
+		rc.txBytesSinceConnect += txDelta
+	}
+	recovered := false
+	// Only actual received bytes (> 32 KiB) prove a relay is not ~16 KiB bulk-throttled;
+	// outbound writes into local OS TCP send buffers can exceed 32 KiB even on a TSPU-stalled flow.
+	if rc.rxBytesSinceConnect > bulkHealthyBytes &&
+		(!rc.bulkThrottledUntil.IsZero() || rc.bulkStallStreak > 0) {
+		rc.bulkStallStreak = 0
+		rc.bulkThrottledUntil = time.Time{}
+		recovered = true
+	}
+	rc.mu.Unlock()
+	if recovered {
+		logger.Log("RELAY_BULK_STALL", "%s: cleared 16 KiB bulk-throttle penalty after receiving >32 KiB cleanly", rc.URL)
+	}
+}
+
+func isTimeoutOrStallError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "timeout") ||
+		strings.Contains(low, "deadline exceeded") ||
+		strings.Contains(low, "connection reset") ||
+		strings.Contains(low, "broken pipe") ||
+		strings.Contains(low, "eof")
+}
+
+// isBenignRelayRejectMessage reports whether a relay OK=false info string (already lowercased)
+// represents a benign/expected policy outcome (duplicate event or optional ephemeral-kind filter
+// such as Kind 20004 live-companion hints rejected by persistent storage relays like wirednet.jp)
+// that must NOT penalize a healthy core BBS relay in Read Pool selection.
+func isBenignRelayRejectMessage(lowerMsg string) bool {
+	return strings.HasPrefix(lowerMsg, "duplicate:") ||
+		strings.Contains(lowerMsg, "ephemeral") ||
+		strings.Contains(lowerMsg, "kind range: 200") ||
+		strings.Contains(lowerMsg, "kind 200")
+}
+
+// RecordBulkStallIfApplicable checks whether a connection read/write failure matches the
+// ~16 KiB per-TCP-flow DPI cutoff signature (stalled RX <= 22 KiB while EOSE or outbound ACKs remain pending).
+func (rc *RelayConnection) RecordBulkStallIfApplicable(err error) bool {
+	if rc == nil || !isTimeoutOrStallError(err) {
+		return false
+	}
+	rc.mu.Lock()
+	rx := rc.rxBytesSinceConnect
+	tx := rc.txBytesSinceConnect
+	hasPendingEOSE := false
+	for sID := range rc.activeSubs {
+		if !rc.eoseSubs[sID] {
+			hasPendingEOSE = true
+			break
+		}
+	}
+	clientRef := rc.Client
+	url := rc.URL
+	rc.mu.Unlock()
+
+	hasPendingOutbound := false
+	if clientRef != nil {
+		if unacked := clientRef.GetUnackedRecentOutboundEvents(url); len(unacked) > 0 {
+			hasPendingOutbound = true
+		}
+	}
+
+	// Under ~16 KiB per-connection DPI throttling, two failure profiles occur:
+	// 1. RX delivered <= 22 KiB (including 0 B when the first >16 KiB TLS/WS burst stalls mid-frame
+	//    before ReadText() returns a complete frame) while initial subscriptions still await EOSE.
+	// 2. Client pushed >= 8 KiB TX (no upper cap because OS TCP send buffers absorb >22 KiB even
+	//    when TSPU drops the flow at ~16 KiB) while RX stayed <= 22 KiB and EOSE/outbound ACKs stalled.
+	rxStalledLow := rx <= bulkStallMaxBytes
+	rxInStallBand := rx >= bulkStallMinBytes && rx <= bulkStallMaxBytes
+	txTriggeredStall := tx >= bulkStallMinBytes && rxStalledLow
+	firstBurstEOSEStall := hasPendingEOSE && rxStalledLow
+	if (!rxInStallBand && !txTriggeredStall && !firstBurstEOSEStall) || (!hasPendingEOSE && !hasPendingOutbound) {
+		return false
+	}
+
+	rc.MarkBulkThrottled(bulkThrottleWindow)
+	logger.Log("RELAY_BULK_STALL", "%s: detected ~16 KiB bulk stall (rx=%dB tx=%dB pendingEOSE=%v pendingOut=%v err=%v); demoting for %v",
+		url, rx, tx, hasPendingEOSE, hasPendingOutbound, err, bulkThrottleWindow)
+	if clientRef != nil {
+		go clientRef.PromoteReadRelaysIfNeeded()
+	}
+	return true
 }
 
 // SetTestTLSConfig configures a custom TLS config for mock TLS relays in automated tests.
@@ -1009,6 +1161,8 @@ func (rc *RelayConnection) connectAndServe() error {
 	rc.mu.Lock()
 	rc.WS = wsClient
 	rc.catalogSynced = false
+	rc.rxBytesSinceConnect = 0
+	rc.txBytesSinceConnect = 0
 	rc.mu.Unlock()
 
 	if rc.Client != nil {
@@ -1099,13 +1253,15 @@ func (rc *RelayConnection) connectAndServe() error {
 	}()
 
 	// Read loop
-	for rc.Running {
+	for rc.isRunning() {
 		msg, err := wsClient.ReadText()
 		if err != nil {
+			rc.RecordBulkStallIfApplicable(err)
 			break
 		}
 
 		rawBytes := int64(len(msg))
+		rc.RecordConnBytes(rawBytes, 0)
 		var rawArr []json.RawMessage
 		if err := json.Unmarshal([]byte(msg), &rawArr); err == nil && len(rawArr) >= 2 {
 			var typeStr string
@@ -1196,8 +1352,7 @@ func (rc *RelayConnection) connectAndServe() error {
 					}
 				} else if !okVal && rc.Client != nil {
 					lower := strings.ToLower(msgVal)
-					isDuplicate := strings.HasPrefix(lower, "duplicate:")
-					if !isDuplicate {
+					if !isBenignRelayRejectMessage(lower) {
 						rc.mu.Lock()
 						prevRejects := rc.RecentRejects
 						if rc.RecentRejects < 10 {
@@ -1555,10 +1710,26 @@ func (rc *RelayConnection) SubscribeArea(channelID string, pubKeyBytes []byte) {
 		go rc.Client.ResendPendingCallOfferToRelay(rc)
 	}
 
+	// 1.05 Software Updater Manifest & Endpoints Config (Kind 30099)
+	// Kind 30099 is a NIP-33 parameterized replaceable event: relays keep only the
+	// latest release/endpoints per (pubkey, d-tag). Omitting `since` prevents local
+	// watermarks from hiding the stored event, and sending it ahead of heavy backfill
+	// ensures compact (~10 KiB) manifests arrive before any ~16 KiB per-flow DPI cutoff.
+	updFilter := map[string]interface{}{
+		"kinds": []int{updater.ManifestNostrKind},
+		"#d":    []string{updater.ManifestDTag, updater.EndpointsDTag},
+		"limit": 5,
+	}
+
 	// Standby Write/Voice-only mode for non-read relays:
-	// If this relay is NOT selected in the 1-2 Read Relays pool, it accepts outbound writes (BroadcastEvent)
-	// and live voice streaming, but does NOT register non-voice subscriptions (DMs, echomail, presence)!
+	// If this relay is NOT selected in the 1-2 Read Relays pool, it accepts outbound writes (BroadcastEvent),
+	// live voice streaming, and a lightweight one-shot updater check (closed on EOSE),
+	// without registering heavy non-voice feeds (DMs, echomail, presence).
 	if !isReadRelay {
+		if !isLowPower {
+			standbyUpdSubID := fmt.Sprintf("upd_chk_%s", pfx)
+			registerSub(standbyUpdSubID, []interface{}{"REQ", standbyUpdSubID, updFilter})
+		}
 		// Also register active voice rooms or P2P calls if ongoing
 		if rc.Client != nil && rc.Client.SecretGroups != nil {
 			activeVoice := rc.Client.SecretGroups.GetActiveVoice()
@@ -1631,6 +1802,13 @@ func (rc *RelayConnection) SubscribeArea(channelID string, pubKeyBytes []byte) {
 	}
 	registerSub(voiceWrapSubID, []interface{}{"REQ", voiceWrapSubID, voiceWrapFilter})
 
+	// 1.2 Priority Software Updater Manifest & Endpoints Subscription on Read Relays:
+	// Sent ahead of gdm_/gdir_/gecho_/gprof_ backfill so manifests arrive prior to any ~16 KiB flow stall.
+	if !isLowPower {
+		updSubID := fmt.Sprintf("gupd_%s", pfx)
+		registerSub(updSubID, []interface{}{"REQ", updSubID, updFilter})
+	}
+
 	// 2. Incoming Direct Messages & Gift Wraps (Kinds 4, 5, 1059, 20059) on Read Relays
 	dmFilter := map[string]interface{}{
 		"kinds": []int{4, 5, models.KIND_GIFT_WRAP, models.KIND_EPHEMERAL_DM, 20059},
@@ -1681,24 +1859,6 @@ func (rc *RelayConnection) SubscribeArea(channelID string, pubKeyBytes []byte) {
 		},
 	}
 	registerSub(dirLiveSubID, reqDir)
-
-	// 1.6 Software Updater Manifest (Kind 30099)
-	// Kind 30099 is a NIP-33 parameterized replaceable event: relays keep only the
-	// latest release per (pubkey, d-tag). A `since` filter here can hide that single
-	// event forever once the local watermark passes its created_at, so the query is
-	// intentionally unbounded in time (limit keeps it tiny).
-	updSubID := fmt.Sprintf("gupd_%s", pfx)
-	updFilter := map[string]interface{}{
-		"kinds": []int{updater.ManifestNostrKind},
-		"#d":    []string{updater.ManifestDTag},
-		"limit": 5,
-	}
-	reqUpd := []interface{}{
-		"REQ",
-		updSubID,
-		updFilter,
-	}
-	registerSub(updSubID, reqUpd)
 
 	// 1.7 7-day Rotating Signed Prekey Bundles (Kind 30078)
 	spkSubID := fmt.Sprintf("gspk_%s", pfx)
@@ -2275,7 +2435,13 @@ func (rc *RelayConnection) DeactivateNonVoiceSubs() {
 // FlushRecentOutboundEvents sends any persistent outbound events from the last 10 minutes
 // that have not yet received an OK acknowledgement from this relay.
 func (rc *RelayConnection) FlushRecentOutboundEvents() {
-	if rc == nil || rc.Client == nil || !rc.Running {
+	if rc == nil || rc.Client == nil || !rc.isRunning() {
+		return
+	}
+	// Do not blast bulk unacknowledged events on connect into a relay penalized for ~16 KiB
+	// per-flow DPI throttling — doing so immediately triggers another 16 KiB write timeout and
+	// traps the standby connection in an endless reconnect storm. Healthy relays receive the outbox.
+	if rc.IsBulkThrottled() {
 		return
 	}
 	unacked := rc.Client.GetUnackedRecentOutboundEvents(rc.URL)
@@ -2459,10 +2625,15 @@ func (rc *RelayConnection) sendRaw(v interface{}) error {
 	ws := rc.WS
 	rc.mu.Unlock()
 	if ws != nil {
+		rc.RecordConnBytes(0, int64(len(data)))
 		if err := ws.WriteText(string(data)); err != nil {
 			logger.Log("RELAY_TX_ERR", "%s: WriteText error: %v, closing socket to reconnect", rc.URL, err)
+			stalled := rc.RecordBulkStallIfApplicable(err)
+			bulkThrottled := stalled || rc.IsBulkThrottled()
 			rc.mu.Lock()
-			rc.forceImmediateReconnect = true
+			if !bulkThrottled {
+				rc.forceImmediateReconnect = true
+			}
 			rc.WS = nil
 			rc.mu.Unlock()
 			ws.Close()

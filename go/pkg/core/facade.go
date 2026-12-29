@@ -180,6 +180,12 @@ func DownloadArtifactToFileWithClient(ctx context.Context, art *UpdateArtifact, 
 	return updater.DownloadArtifactToFileWithClient(ctx, art, destPath, httpClient, fetcher, onProgress)
 }
 
+type UpdateDownloadOptions = updater.DownloadOptions
+
+func DownloadArtifactToFileWithOptions(ctx context.Context, art *UpdateArtifact, destPath string, httpClient *http.Client, opts UpdateDownloadOptions, fetcher func(int) (*UpdateChunkPayload, error), onProgress func(done, total int64)) error {
+	return updater.DownloadArtifactToFileWithOptions(ctx, art, destPath, httpClient, opts, fetcher, onProgress)
+}
+
 func DesktopUpdatesStagingDir(baseDataDir string) (string, error) {
 	return updater.DesktopUpdatesStagingDir(baseDataDir)
 }

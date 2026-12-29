@@ -31,8 +31,15 @@ const (
 	// fitting comfortably under standard 64 KiB Nostr relay event size limits.
 	RelayMediaChunkSize int64 = 32 * 1024
 
+	// RelayMediaSub16KBChunkSize is 8 KiB per plaintext chunk (~11.3 KiB event frame),
+	// fitting safely below ~16 KiB per-TCP-flow DPI cutoffs when rotated across fresh WS connections.
+	RelayMediaSub16KBChunkSize int64 = 8 * 1024
+
 	// MaxRelayMediaBytes is the 50 MiB ceiling for asynchronous Nostr relay chunk uploads.
 	MaxRelayMediaBytes int64 = 50 * 1024 * 1024
+
+	// MaxRelayMediaSub16KBBytes is the 15 MiB ceiling for emergency Sub-16KB rotated-WS mode.
+	MaxRelayMediaSub16KBBytes int64 = 15 * 1024 * 1024
 
 	// RelayMediaExpirationDuration is the default NIP-40 expiration window (14 days)
 	// so relays automatically prune old encrypted media chunks.
@@ -245,6 +252,18 @@ func ParseNostrMediaURL(rawURL string) (*RelayMediaRef, error) {
 // EncryptFileToRelayMediaChunks encrypts filePath into 32 KiB Chunked AEAD v2 Nostr Kind 30101
 // events signed with a fresh disposable ephemeral keypair and tagged with NIP-40 expiration.
 func EncryptFileToRelayMediaChunks(filePath, fileName string, relays []string) (*RelayMediaRef, []*models.Event, error) {
+	return EncryptFileToRelayMediaChunksWithSize(filePath, fileName, relays, RelayMediaChunkSize)
+}
+
+// EncryptFileToRelayMediaChunksWithSize encrypts filePath into Kind 30101 events with the requested
+// chunkSize (e.g., 32 KiB default or 8 KiB emergency Sub-16KB mode).
+func EncryptFileToRelayMediaChunksWithSize(filePath, fileName string, relays []string, chunkSize int64) (*RelayMediaRef, []*models.Event, error) {
+	if chunkSize <= 0 {
+		chunkSize = RelayMediaChunkSize
+	}
+	if err := ValidateChunkSize(chunkSize); err != nil {
+		return nil, nil, err
+	}
 	f, err := os.Open(filePath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to open file: %w", err)
@@ -302,7 +321,6 @@ func EncryptFileToRelayMediaChunks(filePath, fileName string, relays []string) (
 		return nil, nil, err
 	}
 
-	chunkSize := RelayMediaChunkSize
 	totalChunks := int((origSize + chunkSize - 1) / chunkSize)
 	events := make([]*models.Event, 0, totalChunks)
 

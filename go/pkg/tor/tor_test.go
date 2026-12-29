@@ -220,4 +220,151 @@ func TestTorManagerStrictTorOnly(t *testing.T) {
 	}
 }
 
+func TestTorDialContextRespectsDeadlineAndCancelOnDisable(t *testing.T) {
+	// Start a mock SOCKS5 proxy that completes auth (05 00) and then stalls forever
+	// on CONNECT — reproducing idle Tor Browser (DisableNetwork 1) on 127.0.0.1:9150.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen mock socks5: %v", err)
+	}
+	defer ln.Close()
+
+	stopProxy := make(chan struct{})
+	defer close(stopProxy)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				buf := make([]byte, 3)
+				if _, err := conn.Read(buf); err != nil {
+					return
+				}
+				_, _ = conn.Write([]byte{0x05, 0x00})
+				// Read CONNECT request then stall until peer closes or test ends
+				req := make([]byte, 256)
+				_, _ = conn.Read(req)
+				<-stopProxy
+			}(c)
+		}
+	}()
+
+	tm := &TorManager{
+		ProxyAddr:           ln.Addr().String(),
+		IsEnabled:           true,
+		IsTorRunning:        true,
+		AllowDirectFallback: false,
+		dialCancelCh:        make(chan struct{}),
+	}
+
+	// 1. DialContext MUST honor ctx timeout and fail promptly instead of hanging forever.
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := tm.DialContext(ctx, "tcp", "198.51.100.1:443"); err == nil {
+		t.Fatalf("expected stalled SOCKS5 CONNECT to fail on ctx deadline")
+	}
+	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+		t.Fatalf("DialContext hung for %v instead of honoring 200ms ctx deadline", elapsed)
+	}
+
+	// 2. Calling SetEnabled(false, true) MUST abort an in-flight stalled SOCKS5 handshake immediately.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	errCh := make(chan error, 1)
+	t0 := time.Now()
+	go func() {
+		_, err := tm.DialContext(ctx2, "tcp", "198.51.100.1:443")
+		errCh <- err
+	}()
+	time.Sleep(80 * time.Millisecond)
+	tm.SetEnabled(false, true)
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatalf("expected in-flight SOCKS5 dial to abort with error when Tor disabled")
+		}
+		if elapsed := time.Since(t0); elapsed > 1500*time.Millisecond {
+			t.Fatalf("in-flight SOCKS5 dial took %v to abort after SetEnabled(false)", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("in-flight SOCKS5 dial did not abort after SetEnabled(false, true)")
+	}
+}
+
+func TestTorDialContextImmediateCancelNoRaceWithReturnedConn(t *testing.T) {
+	// Mock SOCKS5 proxy that completes handshake immediately and then echoes 4 bytes.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				auth := make([]byte, 3)
+				if _, err := conn.Read(auth); err != nil {
+					return
+				}
+				_, _ = conn.Write([]byte{0x05, 0x00})
+				hdr := make([]byte, 5)
+				if _, err := conn.Read(hdr); err != nil {
+					return
+				}
+				domLen := int(hdr[4])
+				rest := make([]byte, domLen+2)
+				if _, err := conn.Read(rest); err != nil {
+					return
+				}
+				// Reply succeeded with IPv4 0.0.0.0:0
+				_, _ = conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+				// Echo payload back to prove returned conn was NOT closed by watcher race.
+				buf := make([]byte, 4)
+				if n, err := conn.Read(buf); err == nil && n > 0 {
+					_, _ = conn.Write(buf[:n])
+				}
+			}(c)
+		}
+	}()
+
+	tm := &TorManager{
+		ProxyAddr:           ln.Addr().String(),
+		IsEnabled:           true,
+		IsTorRunning:        true,
+		AllowDirectFallback: false,
+		dialCancelCh:        make(chan struct{}),
+	}
+
+	for i := 0; i < 40; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		conn, err := tm.DialContext(ctx, "tcp", "example.com:443")
+		// Immediately cancel the dial-scoped context (matching dialRelayMediaWS / dialDiscoveryTLS).
+		cancel()
+		if err != nil {
+			t.Fatalf("iter %d: DialContext failed: %v", i, err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(time.Second))
+		if _, err := conn.Write([]byte("PING")); err != nil {
+			conn.Close()
+			t.Fatalf("H7 iter %d: returned live conn write failed after immediate cancel(): %v", i, err)
+		}
+		resp := make([]byte, 4)
+		if _, err := conn.Read(resp); err != nil || string(resp) != "PING" {
+			conn.Close()
+			t.Fatalf("H7 iter %d: returned live conn echo failed after immediate cancel(): resp=%q err=%v", i, string(resp), err)
+		}
+		_ = conn.Close()
+	}
+}
+
+
 

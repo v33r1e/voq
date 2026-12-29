@@ -95,11 +95,11 @@ func TestReadPool_NonVoiceRestricted(t *testing.T) {
 	r3.SubscribeArea(c.ChannelID, c.PubKeyBytes)
 	r4.SubscribeArea(c.ChannelID, c.PubKeyBytes)
 
-	// Verify r3 (standby relay) receives ONLY gvoice_ subscription and ZERO non-voice subscriptions
+	// Verify r3 (standby relay) receives ONLY gvoice_ + one-shot upd_chk_ and ZERO heavy non-voice subscriptions
 	for _, req := range r3Reqs {
 		if len(req) >= 2 && req[0] == "REQ" {
 			subID, _ := req[1].(string)
-			if !strings.HasPrefix(subID, "gvoice_") {
+			if !strings.HasPrefix(subID, "gvoice_") && !strings.HasPrefix(subID, "upd_chk_") {
 				t.Fatalf("unexpected non-voice subscription %s sent to standby relay r3: %v", subID, req)
 			}
 		}
@@ -107,20 +107,20 @@ func TestReadPool_NonVoiceRestricted(t *testing.T) {
 	for _, req := range r4Reqs {
 		if len(req) >= 2 && req[0] == "REQ" {
 			subID, _ := req[1].(string)
-			if !strings.HasPrefix(subID, "gvoice_") {
+			if !strings.HasPrefix(subID, "gvoice_") && !strings.HasPrefix(subID, "upd_chk_") {
 				t.Fatalf("unexpected non-voice subscription %s sent to standby relay r4: %v", subID, req)
 			}
 		}
 	}
 
-	// Verify r3 has only 1 active sub (gvoice_)
+	// Verify r3 has only voice + one-shot updater check subs (gvoice_ + upd_chk_)
 	r3.mu.Lock()
-	if len(r3.activeSubs) != 1 {
-		t.Fatalf("expected r3 to have exactly 1 active sub (gvoice_), got %d: %v", len(r3.activeSubs), r3.activeSubs)
+	if len(r3.activeSubs) != 2 {
+		t.Fatalf("expected r3 to have exactly 2 active subs (gvoice_ + upd_chk_), got %d: %v", len(r3.activeSubs), r3.activeSubs)
 	}
 	for sID := range r3.activeSubs {
-		if !strings.HasPrefix(sID, "gvoice_") {
-			t.Fatalf("expected r3 sub to be gvoice_, got %s", sID)
+		if !strings.HasPrefix(sID, "gvoice_") && !strings.HasPrefix(sID, "upd_chk_") {
+			t.Fatalf("expected r3 sub to be gvoice_ or upd_chk_, got %s", sID)
 		}
 	}
 	r3.mu.Unlock()
@@ -261,7 +261,7 @@ func TestReadPool_FailoverPromotion(t *testing.T) {
 	for _, req := range r3Reqs {
 		if len(req) >= 2 && req[0] == "REQ" {
 			subID, _ := req[1].(string)
-			if !strings.HasPrefix(subID, "gvoice_") {
+			if !strings.HasPrefix(subID, "gvoice_") && !strings.HasPrefix(subID, "upd_chk_") {
 				r3ReqsMu.Unlock()
 				t.Fatalf("r3 should initially be standby, got %s", subID)
 			}
@@ -501,7 +501,7 @@ func TestReadPool_StrictMaxTwoAndWriteAll(t *testing.T) {
 		rc.mu.Lock()
 		hasNonVoice := false
 		for sID := range rc.activeSubs {
-			if !strings.HasPrefix(sID, "gvoice_") && !strings.HasPrefix(sID, "sgv_") && !strings.HasPrefix(sID, "p2pv_") {
+			if !strings.HasPrefix(sID, "gvoice_") && !strings.HasPrefix(sID, "sgv_") && !strings.HasPrefix(sID, "p2pv_") && !strings.HasPrefix(sID, "upd_chk_") {
 				hasNonVoice = true
 				break
 			}

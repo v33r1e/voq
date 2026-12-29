@@ -1064,7 +1064,9 @@ func (s *SQLiteDB) InsertMessage(profileName string, msg *models.Message, area s
 	imagePath, attName := s.ensureAttachmentOnDisk(msg)
 
 	msgCopy := *msg
-	msgCopy.RawEventJSON = ""
+	if status != "pending" {
+		msgCopy.RawEventJSON = ""
+	}
 	if msgCopy.ImageAttachment != nil {
 		cleanAtt := make(map[string]interface{})
 		for k, v := range msgCopy.ImageAttachment {
@@ -1233,7 +1235,9 @@ func (s *SQLiteDB) InsertMessagesBatch(profileName string, msgs []*models.Messag
 		msg.SortTS = sortTS
 
 		msgCopy := *msg
-		msgCopy.RawEventJSON = ""
+		if st != "pending" {
+			msgCopy.RawEventJSON = ""
+		}
 		if msgCopy.ImageAttachment != nil {
 			cleanAtt := make(map[string]interface{})
 			for k, v := range msgCopy.ImageAttachment {
@@ -1768,7 +1772,14 @@ func (s *SQLiteDB) GetPendingMessages(profileName string) ([]*models.Message, er
 				if rawJSON != "" && json.Unmarshal([]byte(rawJSON), &msg) == nil && msg.ID != "" {
 					msg.ID = id
 					msg.Status = "pending"
-					msg.RawEventJSON = rawJSON
+					// Preserve msg.RawEventJSON decoded from the persisted pending message.
+					// Only treat rawJSON itself as a signed Nostr event if it carries a valid PubKey+Sig.
+					if msg.RawEventJSON == "" {
+						var directEv models.Event
+						if json.Unmarshal([]byte(rawJSON), &directEv) == nil && directEv.ID != "" && len(directEv.PubKey) == 64 && len(directEv.Sig) == 128 {
+							msg.RawEventJSON = rawJSON
+						}
+					}
 					if imagePath != "" {
 						if msg.ImageAttachment == nil {
 							msg.ImageAttachment = make(map[string]interface{})

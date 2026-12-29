@@ -1001,9 +1001,11 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 		if isImg && sz < 10*1024*1024 {
 			if b, err := os.ReadFile(filePath); err == nil {
 				ext := strings.ToLower(filepath.Ext(filePath))
-				compBytes, mime := client.CompressImageAttachment(b, ext)
-				b64 := base64.StdEncoding.EncodeToString(compBytes)
-				dataURI = fmt.Sprintf("data:%s;base64,%s", mime, b64)
+				compBytes, mime := client.CompressImageAttachmentToBudget(b, ext, 180*1024)
+				if len(compBytes) > 0 {
+					b64 := base64.StdEncoding.EncodeToString(compBytes)
+					dataURI = fmt.Sprintf("data:%s;base64,%s", mime, b64)
+				}
 			}
 		}
 
@@ -3646,10 +3648,14 @@ func RunGUIWithOptions(c *client.NostrClient, startupAccountPicker bool) error {
 
 			ctx := context.Background()
 			var updHTTPClient *http.Client
-			if c != nil && c.TorMgr != nil {
-				updHTTPClient = c.TorMgr.GetUntrustedHTTPClient(0)
+			var dlOpts core.UpdateDownloadOptions
+			if c != nil {
+				dlOpts = c.BuildUpdateDownloadOptions(manifest, art)
+				if c.TorMgr != nil {
+					updHTTPClient = c.TorMgr.GetUntrustedHTTPClient(0)
+				}
 			}
-			if err := core.DownloadArtifactToFileWithClient(ctx, art, downloadDest, updHTTPClient, chunkFetcher, progressWrapper); err != nil {
+			if err := core.DownloadArtifactToFileWithOptions(ctx, art, downloadDest, updHTTPClient, dlOpts, chunkFetcher, progressWrapper); err != nil {
 				logger.Log("UPDATER", "GUI DownloadArtifactToFile error: %v", err)
 				w.Dispatch(func() {
 					w.Eval(fmt.Sprintf("if (typeof onUpdateProgressDirect === 'function') onUpdateProgressDirect(0, 0, -1, %q);", err.Error()))

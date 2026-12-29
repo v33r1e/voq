@@ -3090,10 +3090,14 @@ func SoftwareUpdateDialog(c *client.NostrClient, keyChan <-chan KeyEvent) {
 				}
 				ctx := context.Background()
 				var updHTTPClient *http.Client
-				if c != nil && c.TorMgr != nil {
-					updHTTPClient = c.TorMgr.GetUntrustedHTTPClient(0)
+				var dlOpts core.UpdateDownloadOptions
+				if c != nil {
+					dlOpts = c.BuildUpdateDownloadOptions(manifest, art)
+					if c.TorMgr != nil {
+						updHTTPClient = c.TorMgr.GetUntrustedHTTPClient(0)
+					}
 				}
-				if err := core.DownloadArtifactToFileWithClient(ctx, art, destPath, updHTTPClient, chunkFetcher, progressWrapper); err != nil {
+				if err := core.DownloadArtifactToFileWithOptions(ctx, art, destPath, updHTTPClient, dlOpts, chunkFetcher, progressWrapper); err != nil {
 					errChan <- err
 					return
 				}

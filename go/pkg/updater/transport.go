@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -141,6 +143,23 @@ func ParseManifestFromNostrEvent(content string) (*UpdateManifest, error) {
 	return &m, nil
 }
 
+// DownloadOptions configures mirror fallback URLs and inactivity stall timeouts for update downloads.
+type DownloadOptions struct {
+	ExtraMirrorURLs    []string
+	IsTor              bool
+	MirrorStallTimeout time.Duration
+	MirrorMaxDuration  time.Duration
+}
+
+const (
+	// MirrorStallTimeoutDirect aborts an HTTP mirror that stops delivering bytes on direct links.
+	MirrorStallTimeoutDirect = 15 * time.Second
+	// MirrorStallTimeoutTor aborts an HTTP mirror that stops delivering bytes over Tor.
+	MirrorStallTimeoutTor = 35 * time.Second
+	// MirrorMaxDuration is the hard upper ceiling for a single HTTP mirror download attempt.
+	MirrorMaxDuration = 15 * time.Minute
+)
+
 // DownloadArtifactToFile streams the target artifact to destPath and verifies both SHA-256 and SHA3-512 digests.
 // If direct mirror URLs are provided and reachable, it attempts fast HTTP streaming download first.
 // Otherwise, it falls back to fetching chunks via chunkFetcher (e.g. from Nostr relays).
@@ -151,7 +170,7 @@ func DownloadArtifactToFile(
 	chunkFetcher func(chunkIdx int) (*ChunkPayload, error),
 	onProgress func(doneBytes, totalBytes int64),
 ) error {
-	return DownloadArtifactToFileWithClient(ctx, artifact, destPath, nil, chunkFetcher, onProgress)
+	return DownloadArtifactToFileWithOptions(ctx, artifact, destPath, nil, DownloadOptions{}, chunkFetcher, onProgress)
 }
 
 // DownloadArtifactToFileWithClient streams the target artifact using httpClient (e.g. TorManager's
@@ -162,6 +181,20 @@ func DownloadArtifactToFileWithClient(
 	artifact *ArtifactDescriptor,
 	destPath string,
 	httpClient *http.Client,
+	chunkFetcher func(chunkIdx int) (*ChunkPayload, error),
+	onProgress func(doneBytes, totalBytes int64),
+) error {
+	return DownloadArtifactToFileWithOptions(ctx, artifact, destPath, httpClient, DownloadOptions{}, chunkFetcher, onProgress)
+}
+
+// DownloadArtifactToFileWithOptions streams the target artifact with explicit mirror fallback URLs
+// and inactivity stall-watchdog configuration.
+func DownloadArtifactToFileWithOptions(
+	ctx context.Context,
+	artifact *ArtifactDescriptor,
+	destPath string,
+	httpClient *http.Client,
+	opts DownloadOptions,
 	chunkFetcher func(chunkIdx int) (*ChunkPayload, error),
 	onProgress func(doneBytes, totalBytes int64),
 ) error {
@@ -222,14 +255,22 @@ func DownloadArtifactToFileWithClient(
 	var downloadErr error
 	var totalWritten int64
 
-	// 1. Attempt direct mirror URLs if explicitly listed in manifest or public Blossom servers
-	urlSuccess := false
-	var candidateURLs []string
+	// 1. Collect explicit/fallback direct mirror URLs separately from public Blossom mirrors.
+	var directURLs []string
+	var blossomURLs []string
 	seenURL := make(map[string]bool)
 	for _, u := range artifact.URLs {
+		u = strings.TrimSpace(u)
 		if u != "" && !seenURL[u] {
 			seenURL[u] = true
-			candidateURLs = append(candidateURLs, u)
+			directURLs = append(directURLs, u)
+		}
+	}
+	for _, u := range opts.ExtraMirrorURLs {
+		u = strings.TrimSpace(u)
+		if u != "" && !seenURL[u] {
+			seenURL[u] = true
+			directURLs = append(directURLs, u)
 		}
 	}
 	if artifact.SHA256 != "" {
@@ -237,9 +278,22 @@ func DownloadArtifactToFileWithClient(
 			u := fmt.Sprintf("%s/%s", strings.TrimRight(blossomBase, "/"), artifact.SHA256)
 			if !seenURL[u] {
 				seenURL[u] = true
-				candidateURLs = append(candidateURLs, u)
+				blossomURLs = append(blossomURLs, u)
 			}
 		}
+	}
+
+	stallTimeout := opts.MirrorStallTimeout
+	if stallTimeout <= 0 {
+		if opts.IsTor {
+			stallTimeout = MirrorStallTimeoutTor
+		} else {
+			stallTimeout = MirrorStallTimeoutDirect
+		}
+	}
+	maxDuration := opts.MirrorMaxDuration
+	if maxDuration <= 0 {
+		maxDuration = MirrorMaxDuration
 	}
 
 	effectiveHTTPClient := httpClient
@@ -247,13 +301,20 @@ func DownloadArtifactToFileWithClient(
 		effectiveHTTPClient = &http.Client{
 			Transport: &http.Transport{
 				TLSHandshakeTimeout:   15 * time.Second,
-				ResponseHeaderTimeout: 20 * time.Second,
+				ResponseHeaderTimeout: stallTimeout,
 			},
 		}
 	}
 
-	tryHTTP := func() bool {
-		for _, rawURL := range candidateURLs {
+	// Up-front HTTP Content-Length ceiling must permit raw uncompressed mirrors (e.g. GitHub Releases)
+	// even when the signed manifest's Nostr chunks are gzip-compressed (CompressedSize < Size).
+	maxInitialHTTPSize := maxCompressedSize
+	if artifact.Size > maxInitialHTTPSize {
+		maxInitialHTTPSize = artifact.Size
+	}
+
+	tryHTTPList := func(urls []string) bool {
+		for _, rawURL := range urls {
 			if ctx.Err() != nil {
 				return false
 			}
@@ -265,27 +326,35 @@ func DownloadArtifactToFileWithClient(
 				onProgress(0, artifact.Size)
 			}
 
-			// Bound each mirror attempt so unreachable/Tor-blocked mirrors do not exhaust
-			// the entire parent context before Nostr chunk fallback can run.
-			mirrorCtx, mirrorCancel := context.WithTimeout(ctx, 45*time.Second)
+			// Guard each mirror with an inactivity Stall Watchdog + generous 15m ceiling rather than
+			// a fixed 45-second duration limit so slow active LTE/Tor downloads complete while
+			// DPI-stalled flows fail fast and advance to the next mirror or Nostr chunk fallback.
+			mirrorCtx, mirrorCancel := context.WithTimeout(ctx, maxDuration)
+			watchdog := newInactivityWatchdog(stallTimeout, mirrorCancel)
+
 			req, err := http.NewRequestWithContext(mirrorCtx, http.MethodGet, rawURL, nil)
 			if err != nil {
+				watchdog.Stop()
 				mirrorCancel()
 				continue
 			}
 			req.Header.Set("User-Agent", "NostrGoldED-Updater/1.0")
 
 			resp, err := effectiveHTTPClient.Do(req)
-			if err != nil || resp.StatusCode != http.StatusOK {
-				if resp != nil {
+			if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+				if resp != nil && resp.Body != nil {
 					resp.Body.Close()
 				}
+				watchdog.Stop()
 				mirrorCancel()
 				continue
 			}
+			watchdog.SetBody(resp.Body)
+			watchdog.Reset()
 
 			// Reject declared oversized Content-Length before reading response body.
-			if resp.ContentLength > maxCompressedSize {
+			if resp.ContentLength > maxInitialHTTPSize {
+				watchdog.Stop()
 				resp.Body.Close()
 				mirrorCancel()
 				continue
@@ -296,40 +365,63 @@ func DownloadArtifactToFileWithClient(
 			h256.Reset()
 			h512.Reset()
 
-			// Cap compressed input stream before buffering or decompression.
-			compressedCounter := &countingLimitedReader{
-				r:   resp.Body,
-				max: maxCompressedSize,
+			wdBody := &watchdogReader{r: resp.Body, watchdog: watchdog}
+			wireCounter := &countingLimitedReader{
+				r:   wdBody,
+				max: maxInitialHTTPSize,
 			}
-			bufferedBody := bufio.NewReader(compressedCounter)
+			bufferedBody := bufio.NewReader(wireCounter)
 			var bodyReader io.Reader = bufferedBody
+			isGzipStream := false
 			if artifact.GzipCompressed {
 				magic, peekErr := bufferedBody.Peek(2)
 				if peekErr == nil && len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
-					gzReader, err := gzip.NewReader(bufferedBody)
-					if err != nil {
-						resp.Body.Close()
-						mirrorCancel()
-						continue
-					}
-					bodyReader = gzReader
+					isGzipStream = true
 				}
 			}
 
+			// Enforce exact signed wire ceiling based on whether the mirror served gzip or raw bytes.
+			if isGzipStream {
+				if (resp.ContentLength > 0 && resp.ContentLength > maxCompressedSize) || wireCounter.read > maxCompressedSize {
+					watchdog.Stop()
+					resp.Body.Close()
+					mirrorCancel()
+					continue
+				}
+				wireCounter.max = maxCompressedSize
+				gzReader, err := gzip.NewReader(bufferedBody)
+				if err != nil {
+					watchdog.Stop()
+					resp.Body.Close()
+					mirrorCancel()
+					continue
+				}
+				bodyReader = gzReader
+			} else {
+				if (resp.ContentLength > 0 && resp.ContentLength > artifact.Size) || wireCounter.read > artifact.Size {
+					watchdog.Stop()
+					resp.Body.Close()
+					mirrorCancel()
+					continue
+				}
+				wireCounter.max = artifact.Size
+			}
+
 			progressReader := &progressTrackingReader{
-				reader:     io.LimitReader(bodyReader, artifact.Size+1), // detect decompression overflow
+				reader:     io.LimitReader(bodyReader, artifact.Size+1), // detect decompression/raw overflow
 				totalBytes: artifact.Size,
 				onProgress: onProgress,
 			}
 
 			written, copyErr := io.Copy(writer, progressReader)
+			watchdog.Stop()
 			if gz, ok := bodyReader.(*gzip.Reader); ok {
 				_ = gz.Close()
 			}
 			resp.Body.Close()
 			mirrorCancel()
 
-			if copyErr == nil && !compressedCounter.exceeded && written == artifact.Size {
+			if copyErr == nil && !watchdog.Tripped() && !wireCounter.exceeded && written == artifact.Size {
 				candSHA256 := hex.EncodeToString(h256.Sum(nil))
 				if candSHA256 == artifact.SHA256 {
 					if artifact.SHA3_512 == "" || hex.EncodeToString(h512.Sum(nil)) == artifact.SHA3_512 {
@@ -475,25 +567,35 @@ func DownloadArtifactToFileWithClient(
 		return nil
 	}
 
-	// When the manifest omits HTTP URLs and declares Nostr chunks, go straight
-	// to Nostr chunk fetching instead of timing out across 5 unpopulated Blossom mirrors.
-	if len(artifact.URLs) == 0 && artifact.NostrChunkCount > 0 && chunkFetcher != nil {
-		if nostrErr := tryNostr(); nostrErr != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if !tryHTTP() {
-				return nostrErr
-			}
+	// Transport priority:
+	// - If explicit manifest URLs or fallback direct mirrors (e.g. GitHub Releases) exist, try them first.
+	// - When manifest omits URLs and declares Nostr chunks, do NOT waste time probing empty Blossom mirrors
+	//   before Nostr chunks; try Nostr chunks immediately after any direct fallback mirror fails.
+	downloaded := false
+	if len(directURLs) > 0 {
+		downloaded = tryHTTPList(directURLs)
+	}
+	if !downloaded {
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-	} else {
-		urlSuccess = tryHTTP()
-		if !urlSuccess {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
+		if len(artifact.URLs) == 0 && artifact.NostrChunkCount > 0 && chunkFetcher != nil {
 			if nostrErr := tryNostr(); nostrErr != nil {
-				return nostrErr
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if !tryHTTPList(blossomURLs) {
+					return nostrErr
+				}
+			}
+		} else {
+			if !tryHTTPList(blossomURLs) {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if nostrErr := tryNostr(); nostrErr != nil {
+					return nostrErr
+				}
 			}
 		}
 	}
@@ -530,6 +632,92 @@ func DownloadArtifactToFileWithClient(
 	renamed = true
 
 	return nil
+}
+
+type inactivityWatchdog struct {
+	timeout time.Duration
+	cancel  context.CancelFunc
+	mu      sync.Mutex
+	timer   *time.Timer
+	body    io.Closer
+	stopped bool
+	tripped atomic.Bool
+}
+
+func newInactivityWatchdog(timeout time.Duration, cancel context.CancelFunc) *inactivityWatchdog {
+	w := &inactivityWatchdog{
+		timeout: timeout,
+		cancel:  cancel,
+	}
+	if timeout > 0 && cancel != nil {
+		w.timer = time.AfterFunc(timeout, func() {
+			w.mu.Lock()
+			if w.stopped {
+				w.mu.Unlock()
+				return
+			}
+			body := w.body
+			w.tripped.Store(true)
+			w.mu.Unlock()
+			cancel()
+			if body != nil {
+				_ = body.Close()
+			}
+		})
+	}
+	return w
+}
+
+func (w *inactivityWatchdog) SetBody(body io.Closer) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.body = body
+	w.mu.Unlock()
+}
+
+func (w *inactivityWatchdog) Reset() {
+	if w == nil || w.timeout <= 0 {
+		return
+	}
+	w.mu.Lock()
+	if !w.stopped && w.timer != nil {
+		w.timer.Reset(w.timeout)
+	}
+	w.mu.Unlock()
+}
+
+func (w *inactivityWatchdog) Stop() {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	w.stopped = true
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	w.mu.Unlock()
+}
+
+func (w *inactivityWatchdog) Tripped() bool {
+	if w == nil {
+		return false
+	}
+	return w.tripped.Load()
+}
+
+type watchdogReader struct {
+	r        io.Reader
+	watchdog *inactivityWatchdog
+}
+
+func (wr *watchdogReader) Read(p []byte) (int, error) {
+	n, err := wr.r.Read(p)
+	if n > 0 && wr.watchdog != nil {
+		wr.watchdog.Reset()
+	}
+	return n, err
 }
 
 type countingLimitedReader struct {

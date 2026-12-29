@@ -272,28 +272,6 @@ class NostrCoreForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Handle call decline action from notification buttons
-        if (intent?.action == CallNotificationHelper.ACTION_DECLINE_CALL) {
-            CallNotificationHelper.stopVibration(this)
-            CallNotificationHelper.dismissIncomingCallNotification(this)
-            try {
-                Mobile.getEngine()?.endVoiceCall()
-            } catch (_: Exception) {}
-            return START_STICKY
-        }
-
-        // Handle file transfer cancel action from notification button
-        if (intent?.action == ACTION_CANCEL_TRANSFER) {
-            val sessId = intent.getStringExtra(EXTRA_TRANSFER_SESSION_ID) ?: ""
-            try {
-                Mobile.getEngine()?.cancelTransfer(sessId)
-            } catch (e: Exception) {
-                Log.w("NostrGoldED", "Cancel transfer from notification error: ${e.message}")
-            }
-            clearTransferNotification()
-            return START_STICKY
-        }
-
         val prefs = getSharedPreferences("nostr_golded_prefs", Context.MODE_PRIVATE)
         val nick = intent?.getStringExtra("PROFILE_NICK") ?: prefs.getString("last_profile", null) ?: "Nostr"
         val net = intent?.getStringExtra("NETWORK_NAME") ?: prefs.getString("last_network_name", "Public Nostr BBS") ?: "Public Nostr BBS"
@@ -329,16 +307,30 @@ class NostrCoreForegroundService : Service() {
         } catch (e: Throwable) {
             Log.w("NostrGoldED", "startForeground in onStartCommand error: ${e.message}")
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
+                startForeground(NOTIFICATION_ID, notification)
             } catch (_: Throwable) {}
+        }
+
+        // Handle call decline action from notification buttons
+        if (intent?.action == CallNotificationHelper.ACTION_DECLINE_CALL) {
+            CallNotificationHelper.stopVibration(this)
+            CallNotificationHelper.dismissIncomingCallNotification(this)
+            try {
+                Mobile.getEngine()?.endVoiceCall()
+            } catch (_: Exception) {}
+            return START_STICKY
+        }
+
+        // Handle file transfer cancel action from notification button
+        if (intent?.action == ACTION_CANCEL_TRANSFER) {
+            val sessId = intent.getStringExtra(EXTRA_TRANSFER_SESSION_ID) ?: ""
+            try {
+                Mobile.getEngine()?.cancelTransfer(sessId)
+            } catch (e: Exception) {
+                Log.w("NostrGoldED", "Cancel transfer from notification error: ${e.message}")
+            }
+            clearTransferNotification()
+            return START_STICKY
         }
 
         // If service was recreated by OS in background (intent == null), safely restore engine on Dispatchers.IO

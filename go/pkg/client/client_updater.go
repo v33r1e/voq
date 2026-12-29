@@ -2,24 +2,56 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"time"
 
 	"nostr_bbs/pkg/clock"
 	"nostr_bbs/pkg/logger"
+	"nostr_bbs/pkg/media"
 	"nostr_bbs/pkg/models"
+	"nostr_bbs/pkg/tor"
 	"nostr_bbs/pkg/updater"
 )
 
-// HandleIncomingUpdateEvent handles Kind 30099 (Manifest) and Kind 30100 (Chunk).
+func isEndpointsKind30099Event(ev *models.Event) bool {
+	if ev == nil || ev.Kind != updater.ManifestNostrKind {
+		return false
+	}
+	for _, tag := range ev.Tags {
+		if len(tag) >= 2 && tag[0] == "d" {
+			if tag[1] == updater.EndpointsDTag {
+				return true
+			}
+			if tag[1] == updater.ManifestDTag {
+				return false
+			}
+		}
+	}
+	var peek struct {
+		Schema string `json:"schema"`
+	}
+	if err := json.Unmarshal([]byte(ev.Content), &peek); err == nil {
+		return peek.Schema == updater.EndpointsSchemaVersion
+	}
+	return false
+}
+
+// HandleIncomingUpdateEvent handles Kind 30099 (Manifest & Signed Endpoints) and Kind 30100 (Chunk).
 func (c *NostrClient) HandleIncomingUpdateEvent(ev *models.Event) {
 	if ev == nil || c == nil {
 		return
 	}
 
 	if ev.Kind == updater.ManifestNostrKind {
+		if isEndpointsKind30099Event(ev) {
+			c.handleNetworkEndpointsEvent(ev)
+			return
+		}
 		c.handleUpdateManifestEvent(ev)
 		return
 	}
@@ -31,9 +63,11 @@ func (c *NostrClient) HandleIncomingUpdateEvent(ev *models.Event) {
 }
 
 const (
-	SyncFeedSoftwareUpdate  = "software_update_manifest"
-	SyncFeedDismissedUpdate = "dismissed_update_version"
-	SyncFeedCachedManifest  = "software_update_manifest_json"
+	SyncFeedSoftwareUpdate    = "software_update_manifest"
+	SyncFeedDismissedUpdate   = "dismissed_update_version"
+	SyncFeedCachedManifest    = "software_update_manifest_json"
+	SyncFeedEndpointsRevision = "network_endpoints_revision"
+	SyncFeedCachedEndpoints   = "network_endpoints_json"
 )
 
 // GetUpdateSince returns the last synced timestamp for software update manifests.
@@ -178,6 +212,186 @@ func (c *NostrClient) LoadCachedUpdateManifest() *updater.UpdateManifest {
 	return c.LatestUpdateManifest
 }
 
+// GetStoredEndpointsRevision returns the highest verified NetworkEndpointsManifest revision
+// held in memory or persisted in SQLite sync_state.
+func (c *NostrClient) GetStoredEndpointsRevision() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.RLock()
+	rev := 0
+	if c.LatestEndpointsManifest != nil {
+		rev = c.LatestEndpointsManifest.Revision
+	}
+	st := c.Storage
+	c.mu.RUnlock()
+	if st != nil {
+		if stored := int(st.GetSyncState(SyncFeedEndpointsRevision)); stored > rev {
+			rev = stored
+		}
+	}
+	return rev
+}
+
+// GetLatestEndpointsManifest returns the active verified NetworkEndpointsManifest thread-safely.
+func (c *NostrClient) GetLatestEndpointsManifest() *updater.NetworkEndpointsManifest {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.LatestEndpointsManifest
+}
+
+// handleNetworkEndpointsEvent verifies and applies a signed Kind 30099 (#d: "nostr-golded-endpoints") event.
+func (c *NostrClient) handleNetworkEndpointsEvent(ev *models.Event) {
+	if c == nil || ev == nil {
+		return
+	}
+	ep, err := updater.ParseEndpointsFromNostrEvent(ev.Content)
+	if err != nil {
+		logger.Log("UPDATER", "Failed to parse network endpoints event: %v", err)
+		return
+	}
+	if !updater.IsManifestAllowedForBuildChannel(models.EffectiveBuildChannel(), ep.Channel) {
+		logger.Log("UPDATER", "Skipping endpoints rev %d (channel=%q) in %s build channel", ep.Revision, ep.Channel, models.EffectiveBuildChannel())
+		return
+	}
+	currentRev := c.GetStoredEndpointsRevision()
+	res := ep.Verify(currentRev, clock.Unix(), nil)
+	if !res.Valid {
+		logger.Log("UPDATER", "Rejected network endpoints rev %d: %s", ep.Revision, res.Error)
+		return
+	}
+
+	c.endpointsApplyMu.Lock()
+	defer c.endpointsApplyMu.Unlock()
+
+	c.mu.Lock()
+	if c.LatestEndpointsManifest != nil && c.LatestEndpointsManifest.Revision >= ep.Revision {
+		c.mu.Unlock()
+		return
+	}
+	c.LatestEndpointsManifest = ep
+	st := c.Storage
+	c.mu.Unlock()
+
+	if st != nil {
+		if err := st.SaveSyncStateText(SyncFeedCachedEndpoints, ev.Content); err != nil {
+			logger.Log("UPDATER", "Failed to persist network endpoints JSON: %v", err)
+		}
+		if err := st.SaveSyncState(SyncFeedEndpointsRevision, int64(ep.Revision)); err != nil {
+			logger.Log("UPDATER", "Failed to persist network endpoints revision: %v", err)
+		}
+	}
+
+	c.applySignedEndpoints(ep)
+	logger.Log("UPDATER", "Adopted signed network endpoints rev %d (%d relays, %d blossom servers, signers=%v)",
+		ep.Revision, len(ep.Relays), len(ep.BlossomServers), res.SignerIDs)
+}
+
+// LoadCachedNetworkEndpoints restores and verifies a persisted NetworkEndpointsManifest from SQLite sync_state.
+func (c *NostrClient) LoadCachedNetworkEndpoints() *updater.NetworkEndpointsManifest {
+	if c == nil {
+		return nil
+	}
+	c.endpointsApplyMu.Lock()
+	defer c.endpointsApplyMu.Unlock()
+
+	c.mu.RLock()
+	st := c.Storage
+	c.mu.RUnlock()
+	if st == nil {
+		return nil
+	}
+	raw := st.GetSyncStateText(SyncFeedCachedEndpoints)
+	if raw == "" {
+		return nil
+	}
+	ep, err := updater.ParseEndpointsFromNostrEvent(raw)
+	if err != nil || ep == nil {
+		return nil
+	}
+	if !updater.IsManifestAllowedForBuildChannel(models.EffectiveBuildChannel(), ep.Channel) {
+		return nil
+	}
+	// Verify against revision 0 so a cached valid unexpired revision restores cleanly,
+	// then enforce the persisted SyncFeedEndpointsRevision watermark against rollback.
+	if res := ep.Verify(0, clock.Unix(), nil); !res.Valid {
+		return nil
+	}
+	storedRev := int(st.GetSyncState(SyncFeedEndpointsRevision))
+	if storedRev > 0 && ep.Revision < storedRev {
+		logger.Log("UPDATER", "Rejected cached network endpoints rev %d (< persisted watermark %d)", ep.Revision, storedRev)
+		return nil
+	}
+	c.mu.Lock()
+	if c.LatestEndpointsManifest == nil || c.LatestEndpointsManifest.Revision < ep.Revision {
+		c.LatestEndpointsManifest = ep
+	}
+	active := c.LatestEndpointsManifest
+	c.mu.Unlock()
+	if active != nil {
+		c.applySignedEndpoints(active)
+	}
+	return active
+}
+
+// applySignedEndpoints merges signed rotated relays and Blossom servers into runtime candidate pools
+// WITHOUT modifying or overwriting manual user configuration in Storage.Config.Relays.
+func (c *NostrClient) applySignedEndpoints(ep *updater.NetworkEndpointsManifest) {
+	if c == nil || ep == nil {
+		return
+	}
+	if len(ep.BlossomServers) > 0 {
+		media.SetSignedBlossomServers(ep.BlossomServers)
+	}
+
+	var validRelays []string
+	for _, r := range ep.Relays {
+		if clean, err := updater.ValidateRelayEndpointURL(r); err == nil {
+			validRelays = append(validRelays, clean)
+		}
+	}
+	if len(validRelays) == 0 {
+		return
+	}
+
+	// Honor explicit environment relay isolation (e.g. local test harness).
+	if os.Getenv("NOSTR_BBS_RELAYS") != "" {
+		return
+	}
+
+	var toStart []*RelayConnection
+	c.mu.Lock()
+	c.signedFallbackRelays = validRelays
+	running := c.Running
+	if c.RelayConns == nil {
+		c.RelayConns = make(map[string]*RelayConnection)
+	}
+	existingNorm := make(map[string]bool, len(c.RelayConns))
+	for existingURL := range c.RelayConns {
+		existingNorm[normalizeRelayURL(existingURL)] = true
+	}
+	if running {
+		for _, r := range validRelays {
+			norm := normalizeRelayURL(r)
+			if existingNorm[norm] || IsRelaySuspended(r) {
+				continue
+			}
+			rc := NewRelayConnection(r, c, c.TorMgr)
+			c.RelayConns[r] = rc
+			existingNorm[norm] = true
+			toStart = append(toStart, rc)
+		}
+	}
+	c.mu.Unlock()
+
+	for _, rc := range toStart {
+		rc.Start()
+	}
+}
+
 func (c *NostrClient) handleUpdateChunkEvent(ev *models.Event) {
 	cp, err := updater.ParseChunkFromNostrEvent(ev.Content)
 	if err != nil {
@@ -300,7 +514,137 @@ func (c *NostrClient) GetLatestUpdateManifest() *updater.UpdateManifest {
 	return c.LatestUpdateManifest
 }
 
-// CheckForUpdates explicitly publishes a REQ filter for Kind 30099 to discover release manifests on connected relays.
+var githubFallbackGraceDelay = 6 * time.Second
+
+// BuildUpdateDownloadOptions constructs DownloadOptions including prod-only deterministic
+// GitHub Releases fallback mirror URLs and Tor-aware inactivity Stall Watchdog timeouts.
+func (c *NostrClient) BuildUpdateDownloadOptions(manifest *updater.UpdateManifest, art *updater.ArtifactDescriptor) updater.DownloadOptions {
+	opts := updater.DownloadOptions{
+		IsTor: c != nil && c.isTorActiveForUpdater(),
+	}
+	if manifest != nil && art != nil {
+		opts.ExtraMirrorURLs = updater.GitHubReleaseArtifactFallbackURLs(models.EffectiveBuildChannel(), manifest.VersionName, art)
+	}
+	return opts
+}
+
+func (c *NostrClient) updaterHTTPClient(timeout time.Duration) (*http.Client, error) {
+	if c == nil {
+		return nil, fmt.Errorf("nil client for updater HTTP request")
+	}
+	if c.TorMgr != nil {
+		return c.TorMgr.GetUntrustedHTTPClient(timeout), nil
+	}
+	c.mu.RLock()
+	st := c.Storage
+	c.mu.RUnlock()
+	if st == nil {
+		return nil, fmt.Errorf("updater HTTP requires TorManager or initialized storage policy")
+	}
+	pol, pErr := st.GetProfileSecurityPolicy()
+	if pErr != nil {
+		return nil, fmt.Errorf("failed to read profile security policy for updater HTTP: %w", pErr)
+	}
+	if strings.EqualFold(pol.PrivacyMode, "secret") {
+		return nil, fmt.Errorf("secret mode requires TorManager for update HTTP requests")
+	}
+	return (&tor.TorManager{}).GetUntrustedHTTPClient(timeout), nil
+}
+
+// CheckForUpdatesViaGitHubFallback fetches the signed voq-manifest-v<ver>.json asset from the
+// latest GitHub Release (prod builds only), routing strictly through TorManager (fail-closed in
+// secret mode), and verifies it via the standard 1-of-10 Ed25519 + ML-DSA-65 pipeline.
+func (c *NostrClient) CheckForUpdatesViaGitHubFallback(ctx context.Context) (*updater.UpdateManifest, error) {
+	return c.checkForUpdatesViaGitHubFallbackWithClient(ctx, nil)
+}
+
+func (c *NostrClient) checkForUpdatesViaGitHubFallbackWithClient(ctx context.Context, overrideClient *http.Client) (*updater.UpdateManifest, error) {
+	if c == nil {
+		return nil, fmt.Errorf("nil client")
+	}
+	if models.IsTestChannel() {
+		return nil, fmt.Errorf("github releases manifest fallback disabled in test channel")
+	}
+
+	httpClient := overrideClient
+	if httpClient == nil {
+		timeout := 25 * time.Second
+		if c.isTorActiveForUpdater() || (c.TorMgr != nil && c.TorMgr.IsStrictTorOnly()) {
+			timeout = 45 * time.Second
+		}
+		var err error
+		httpClient, err = c.updaterHTTPClient(timeout)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	rawJSON, parsed, err := updater.FetchLatestGitHubSignedManifest(ctx, httpClient, models.EffectiveBuildChannel())
+	if err != nil {
+		logger.Log("UPDATER", "GitHub Releases fallback manifest discovery failed: %v", err)
+		return nil, err
+	}
+
+	c.handleUpdateManifestEvent(&models.Event{
+		Kind:      updater.ManifestNostrKind,
+		Content:   rawJSON,
+		CreatedAt: parsed.ReleasedAt,
+	})
+
+	latest := c.GetLatestUpdateManifest()
+	if latest != nil && latest.VersionCode >= parsed.VersionCode {
+		logger.Log("UPDATER", "GitHub Releases fallback discovered verified update v%s (code %d)", latest.VersionName, latest.VersionCode)
+		return latest, nil
+	}
+	c.mu.RLock()
+	lastErr := c.LastUpdateError
+	c.mu.RUnlock()
+	if lastErr != "" {
+		return nil, fmt.Errorf("%s", lastErr)
+	}
+	return nil, nil
+}
+
+func (c *NostrClient) scheduleGitHubManifestFallback(delay time.Duration, force bool) {
+	if c == nil || models.IsTestChannel() || c.TorMgr == nil {
+		return
+	}
+	if !c.githubFallbackInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer c.githubFallbackInFlight.Store(false)
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			<-timer.C
+		}
+		if !c.IsRunning() {
+			return
+		}
+		if !force && c.GetLatestUpdateManifest() != nil {
+			return
+		}
+		c.mu.Lock()
+		if !force && !c.lastGitHubFallbackCheck.IsZero() && time.Since(c.lastGitHubFallbackCheck) < 2*time.Minute {
+			c.mu.Unlock()
+			return
+		}
+		c.lastGitHubFallbackCheck = time.Now()
+		c.mu.Unlock()
+
+		timeout := 25 * time.Second
+		if c.isTorActiveForUpdater() || (c.TorMgr != nil && c.TorMgr.IsStrictTorOnly()) {
+			timeout = 45 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		_, _ = c.CheckForUpdatesViaGitHubFallback(ctx)
+	}()
+}
+
+// CheckForUpdates explicitly publishes a REQ filter for Kind 30099 to discover release manifests on connected relays,
+// and falls back to GitHub Releases signed manifest discovery in prod builds if relays do not yield a newer manifest.
 func (c *NostrClient) CheckForUpdates() {
 	if models.IsTestChannel() {
 		logger.Log("UPDATER", "Skipping CheckForUpdates relay query in test build channel")
@@ -313,7 +657,7 @@ func (c *NostrClient) CheckForUpdates() {
 	// returns at most the current release event per publisher.
 	filter := map[string]interface{}{
 		"kinds": []int{updater.ManifestNostrKind},
-		"#d":    []string{updater.ManifestDTag},
+		"#d":    []string{updater.ManifestDTag, updater.EndpointsDTag},
 		"limit": 5,
 	}
 
@@ -330,6 +674,12 @@ func (c *NostrClient) CheckForUpdates() {
 	for _, rc := range conns {
 		_ = rc.sendRaw([]interface{}{"REQ", subID, filter})
 	}
+
+	delay := githubFallbackGraceDelay
+	if len(conns) == 0 {
+		delay = 500 * time.Millisecond
+	}
+	c.scheduleGitHubManifestFallback(delay, true)
 }
 
 func (c *NostrClient) activeConnectedRelays() []*RelayConnection {

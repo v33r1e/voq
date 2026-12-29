@@ -608,10 +608,30 @@ class SecretGroupsSubViewModel(private val host: ViewModelHost) : SecretGroupsAc
     override fun downloadSecretGroupFile(groupId: String, streamId: String) {
         val eng = host.engine ?: return
         host.scope.launch(Dispatchers.IO) {
-            eng.secretGroupDownloadFile(groupId, streamId)
+            withContext(Dispatchers.Main) {
+                host.uiState.update { it.copy(statusMessage = "⏳ Downloading encrypted group file...") }
+            }
+            val resJSON = eng.secretGroupDownloadFile(groupId, streamId)
+            var statusMsg: String? = null
+            try {
+                val obj = JSONObject(resJSON)
+                if (obj.optBoolean("ok", false) || obj.optString("status") == "ok") {
+                    val savedPath = obj.optString("path", "")
+                    val fileName = if (savedPath.isNotBlank()) java.io.File(savedPath).name else ""
+                    statusMsg = if (fileName.isNotBlank()) "✅ File saved: $fileName" else "✅ File saved"
+                } else {
+                    val errText = obj.optString("error", "Download failed")
+                    statusMsg = "❌ Group file download failed: $errText"
+                }
+            } catch (_: Throwable) {}
             val curGid = host.uiState.value.selectedSecretGroupId
             if (curGid != null) {
                 selectSecretGroup(curGid)
+            }
+            if (statusMsg != null) {
+                withContext(Dispatchers.Main) {
+                    host.uiState.update { it.copy(statusMessage = statusMsg) }
+                }
             }
         }
     }

@@ -41,7 +41,7 @@ type GroupMember struct {
 	CanOpenChat bool   `json:"can_open_chat,omitempty"`
 }
 
-// FileAttachmentNotice provides metadata to download an encrypted file stream.
+// FileAttachmentNotice provides metadata to download an encrypted file stream or unified E2E media attachment.
 type FileAttachmentNotice struct {
 	StreamID     string `json:"stream_id"`
 	FileName     string `json:"file_name"`
@@ -50,6 +50,7 @@ type FileAttachmentNotice struct {
 	StreamKeyHex string `json:"stream_key_hex"`
 	LocalPath    string `json:"local_path,omitempty"`
 	ThumbB64     string `json:"thumb_b64,omitempty"`
+	MediaURL     string `json:"media_url,omitempty"`
 }
 
 // ReplyQuote holds quoted reply metadata for a secret group message.

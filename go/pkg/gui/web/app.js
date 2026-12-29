@@ -7943,7 +7943,7 @@ async function loadChatHistory(forceScroll) {
   }
 
   const msgs = res.messages || [];
-  const chatSig = msgs.map(m => (m.id || "") + ":" + (m.ts || 0) + ":" + (m.body || "") + ":" + (m.image_url ? "img" : "")).join("|");
+  const chatSig = msgs.map(m => (m.id || "") + ":" + (m.ts || 0) + ":" + (m.status || "") + ":" + (m.body || "") + ":" + (m.image_url ? "img" : "") + ":" + (m.attachment_path ? "local" : "")).join("|");
   if (chatSig === chatState.lastSig && !forceScroll) {
     return;
   }
@@ -7993,10 +7993,11 @@ async function loadChatHistory(forceScroll) {
           </div>
         </div>
       `;
-    } else if (isImage && m.image_url) {
+    } else if (isImage && ((m.image_url && m.image_url.startsWith("data:image/")) || hasLocalPath)) {
+      const inlineDataSrc = (m.image_url && m.image_url.startsWith("data:image/")) ? m.image_url : "";
       mediaHtml = `
         <div class="chat-img-wrap" style="margin-top: 6px;">
-          <img class="chat-msg-img" src="${escapeHtml(m.image_url)}" alt="${escapeHtml(m.attachment_name || ((window.i18n && window.i18n.t('file_type_image')) || 'Image'))}" title="${escapeHtml((window.i18n && window.i18n.t('click_to_expand')) || 'Click to enlarge')}" />
+          <img class="chat-msg-img" src="${escapeHtml(inlineDataSrc)}" data-local-path="${escapeHtml(m.attachment_path || "")}" alt="${escapeHtml(m.attachment_name || ((window.i18n && window.i18n.t('file_type_image')) || 'Image'))}" title="${escapeHtml((window.i18n && window.i18n.t('click_to_expand')) || 'Click to enlarge')}" style="${inlineDataSrc ? '' : 'display: none;'}" />
           <div class="chat-img-footer" style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
             <span class="chat-img-name" style="font-size: 12px; color: var(--text-muted);">🖼️ ${escapeHtml(m.attachment_name || "image.jpg")}</span>
             <div style="display: flex; gap: 6px;">
@@ -8106,6 +8107,17 @@ async function loadChatHistory(forceScroll) {
     const inlineVid = row.querySelector(".chat-inline-video");
     if (inlineVid && inlineVid.dataset.path) {
       loadAndPlayMedia(inlineVid.dataset.path, true, false, inlineVid);
+    }
+
+    const inlineImg = row.querySelector("img.chat-msg-img");
+    if (inlineImg && inlineImg.dataset.localPath) {
+      const localImgPath = inlineImg.dataset.localPath;
+      callGo("goGetFilePreview", localImgPath).then(prev => {
+        if (prev && prev.ok && prev.data_uri) {
+          inlineImg.src = prev.data_uri;
+          inlineImg.style.display = "block";
+        }
+      }).catch(() => {});
     }
 
     const openBtn = row.querySelector(".btn-chat-open");
@@ -10739,12 +10751,11 @@ function renderSecretGroupMessages(messages) {
     container.appendChild(bubble);
   });
 
-  // Asynchronously load high-res image previews for local attachments if thumb not loaded
+  // Asynchronously upgrade Secret Group image previews from <= 5.5 KiB thumbnails to full-res local files once downloaded
   container.querySelectorAll(".sg-img-preview-container").forEach(async (wrap) => {
     const p = wrap.dataset.localPath;
     if (!p) return;
     const img = wrap.querySelector("img.sg-chat-img");
-    if (img && img.src && img.src.startsWith("data:")) return; // already loaded from thumbnail
     const prev = await callGo("goGetFilePreview", p);
     if (prev && prev.ok && prev.data_uri) {
       const placeholder = wrap.querySelector(".sg-img-placeholder");

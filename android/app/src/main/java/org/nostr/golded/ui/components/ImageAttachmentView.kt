@@ -62,6 +62,13 @@ fun ImageAttachmentView(
                         val bmp = org.nostr.golded.util.ImageUtils.decodeByteArrayWithExif(decodedBytes)
                         imageBitmap = bmp?.asImageBitmap()
                     }
+                } else if (cleanUrl.startsWith("nostr-media://", ignoreCase = true) ||
+                    cleanUrl.substringAfter('#', "").let { frag ->
+                        frag.contains("key=") || frag.contains("k2=") || frag.contains("k3=") ||
+                        frag.contains("v=2") || frag.contains("v=3")
+                    }) {
+                    // Encrypted E2E media URLs must always be fetched and decrypted via Go core (TorManager-aware).
+                    loadError = true
                 } else if (cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)) {
                     URL(cleanUrl).openStream().use { stream ->
                         val bytes = stream.readBytes()

@@ -1,14 +1,20 @@
 package org.nostr.golded.service
 
+import android.Manifest
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import org.nostr.golded.MainActivity
 
 class VoiceCallForegroundService : Service() {
@@ -17,36 +23,102 @@ class VoiceCallForegroundService : Service() {
         const val CHANNEL_ID = "nostr_golded_call_channel"
         const val NOTIFICATION_ID = 101
 
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val lock = Any()
+
+        @Volatile
+        private var instance: VoiceCallForegroundService? = null
+        @Volatile
+        private var startRequested: Boolean = false
+        @Volatile
+        private var hasEnteredForeground: Boolean = false
+        @Volatile
+        private var onStartCommandCompleted: Boolean = false
+        @Volatile
+        private var lastStartId: Int = -1
+        @Volatile
+        private var pendingStop: Boolean = false
+
         private var wakeLock: PowerManager.WakeLock? = null
         private var wifiLock: WifiManager.WifiLock? = null
 
         fun startService(context: Context, peerNick: String) {
+            val appCtx = context.applicationContext ?: context
+            val existing: VoiceCallForegroundService?
+            val shouldStartForeground: Boolean
+            synchronized(lock) {
+                pendingStop = false
+                existing = instance
+                if (existing != null && hasEnteredForeground) {
+                    shouldStartForeground = false
+                } else if (startRequested) {
+                    // startForegroundService() is already in flight on main looper — avoid stacking
+                    // duplicate foreground-promise tokens that race with stopService().
+                    shouldStartForeground = false
+                } else {
+                    startRequested = true
+                    onStartCommandCompleted = false
+                    shouldStartForeground = true
+                }
+            }
+
+            if (existing != null && hasEnteredForeground) {
+                existing.updateNotification(peerNick)
+                return
+            }
+            if (!shouldStartForeground) {
+                return
+            }
+
             try {
-                val intent = Intent(context, VoiceCallForegroundService::class.java).apply {
+                val intent = Intent(appCtx, VoiceCallForegroundService::class.java).apply {
                     putExtra("PEER_NICK", peerNick)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
+                    appCtx.startForegroundService(intent)
                 } else {
-                    context.startService(intent)
+                    appCtx.startService(intent)
                 }
             } catch (e: Throwable) {
+                synchronized(lock) {
+                    startRequested = false
+                }
                 Log.w("VoiceCallService", "Failed to start VoiceCallForegroundService: ${e.message}")
             }
         }
 
         fun stopService(context: Context) {
-            try {
-                val intent = Intent(context, VoiceCallForegroundService::class.java)
-                context.stopService(intent)
-            } catch (e: Throwable) {
-                Log.w("VoiceCallService", "Failed to stop VoiceCallForegroundService: ${e.message}")
+            val existing: VoiceCallForegroundService?
+            val canStopNow: Boolean
+            val targetStartId: Int
+            synchronized(lock) {
+                pendingStop = true
+                existing = instance
+                canStopNow = existing != null && (hasEnteredForeground || onStartCommandCompleted)
+                targetStartId = lastStartId
             }
+
+            if (canStopNow && existing != null) {
+                mainHandler.post {
+                    val shouldStillStop = synchronized(lock) { pendingStop }
+                    if (shouldStillStop) {
+                        existing.stopSelfSafely(targetStartId)
+                    }
+                }
+            }
+            // If startForegroundService() is still in flight (existing == null || (!hasEnteredForeground && !onStartCommandCompleted)),
+            // do NOT call context.stopService() yet — doing so on Android 12-16 destroys the service
+            // before startForeground() executes and triggers ForegroundServiceDidNotStartInTimeException.
+            // Instead, onStartCommand() checks pendingStop right AFTER promoteToForeground() runs and
+            // stops cleanly with its startId.
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        synchronized(lock) {
+            instance = this
+        }
         createNotificationChannel()
 
         // 1. Acquire partial wake lock so CPU never sleeps while streaming voice
@@ -87,39 +159,108 @@ class VoiceCallForegroundService : Service() {
         }
 
         // Guarantee startForeground is called immediately upon service creation
-        try {
-            val initialNotification = buildNotification("Connecting...")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    initialNotification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, initialNotification)
-            }
-        } catch (e: Throwable) {
-            Log.w("VoiceCallService", "startForeground in onCreate error: ${e.message}")
-        }
+        promoteToForeground("Connecting...")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val peerNick = intent?.getStringExtra("PEER_NICK") ?: "Peer"
-        try {
-            val notification = buildNotification(peerNick)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+        val promoted = promoteToForeground(peerNick)
+
+        val shouldStopNow = synchronized(lock) {
+            lastStartId = startId
+            onStartCommandCompleted = true
+            if (!promoted && !hasEnteredForeground) {
+                // Prevent permanent wedge and wakeLock/wifiLock leak when Android rejects startForeground().
+                startRequested = false
+                pendingStop = true
             }
-        } catch (e: Throwable) {
-            Log.w("VoiceCallService", "startForeground in onStartCommand error: ${e.message}")
+            pendingStop
+        }
+        if (shouldStopNow) {
+            stopSelfSafely(startId)
         }
         return START_NOT_STICKY
+    }
+
+    private fun promoteToForeground(peerNick: String): Boolean {
+        val notification = buildNotification(peerNick)
+        val hasMicPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        var succeeded = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val primaryType = if (hasMicPerm) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, primaryType)
+                succeeded = true
+            } catch (e: Throwable) {
+                Log.w("VoiceCallService", "startForeground(type=$primaryType) failed: ${e.message}; falling back to DATA_SYNC")
+                if (primaryType != ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) {
+                    try {
+                        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                        succeeded = true
+                    } catch (e2: Throwable) {
+                        Log.w("VoiceCallService", "startForeground(DATA_SYNC) fallback failed: ${e2.message}")
+                    }
+                }
+            }
+        }
+        if (!succeeded) {
+            try {
+                startForeground(NOTIFICATION_ID, notification)
+                succeeded = true
+            } catch (e: Throwable) {
+                Log.w("VoiceCallService", "startForeground fallback error: ${e.message}")
+            }
+        }
+        if (succeeded) {
+            synchronized(lock) {
+                hasEnteredForeground = true
+            }
+        }
+        return succeeded
+    }
+
+    private fun updateNotification(peerNick: String) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildNotification(peerNick))
+        } catch (e: Throwable) {
+            Log.w("VoiceCallService", "updateNotification warning: ${e.message}")
+        }
+    }
+
+    private fun stopSelfSafely(targetStartId: Int) {
+        val effectiveStartId: Int
+        synchronized(lock) {
+            if (!pendingStop) return
+            if (targetStartId > 0 && lastStartId > targetStartId) return
+            hasEnteredForeground = false
+            startRequested = false
+            onStartCommandCompleted = false
+            effectiveStartId = if (targetStartId > 0) targetStartId else lastStartId
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        } catch (_: Throwable) {}
+        try {
+            if (effectiveStartId > 0) {
+                stopSelf(effectiveStartId)
+            } else {
+                stopSelf()
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun buildNotification(peerNick: String): Notification {
@@ -140,6 +281,16 @@ class VoiceCallForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        synchronized(lock) {
+            if (instance === this) {
+                instance = null
+            }
+            startRequested = false
+            hasEnteredForeground = false
+            onStartCommandCompleted = false
+            lastStartId = -1
+        }
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)

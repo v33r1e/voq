@@ -11,9 +11,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nostr_bbs/pkg/clock"
@@ -85,9 +87,30 @@ func (c *NostrClient) CheckBlossomAvailabilityWithServers(ctx context.Context, s
 }
 
 func (c *NostrClient) collectRelayURLsForMedia(extra []string) []string {
+	type mediaRelayCand struct {
+		url      string
+		priority int // 0=hinted clean persistent, 1=connected clean persistent, 2=other clean persistent, 3=bulkThrottled persistent, 4=ephemeral/voice/restricted
+	}
 	seen := make(map[string]bool)
-	var out []string
-	add := func(u string) {
+	var cands []mediaRelayCand
+
+	isBulkThrottled := func(u string) bool {
+		if c == nil {
+			return false
+		}
+		if rc := c.RelayConns[u]; rc != nil {
+			return rc.IsBulkThrottled()
+		}
+		norm := normalizeRelayURL(u)
+		for k, rc := range c.RelayConns {
+			if rc != nil && normalizeRelayURL(k) == norm {
+				return rc.IsBulkThrottled()
+			}
+		}
+		return false
+	}
+
+	addLocked := func(u string, basePrio int) {
 		u = strings.TrimSpace(u)
 		if u == "" || seen[u] {
 			return
@@ -96,25 +119,43 @@ func (c *NostrClient) collectRelayURLsForMedia(extra []string) []string {
 			return
 		}
 		seen[u] = true
-		out = append(out, u)
+		prio := basePrio
+		if isVoiceOrRestrictedRelay(u) {
+			prio = 4
+		} else if isBulkThrottled(u) {
+			prio = 3
+		}
+		cands = append(cands, mediaRelayCand{url: u, priority: prio})
 	}
-	for _, u := range extra {
-		add(u)
-	}
+
 	if c != nil {
 		c.mu.RLock()
+	}
+	for _, u := range extra {
+		addLocked(u, 0)
+	}
+	if c != nil {
 		for u, rc := range c.RelayConns {
 			if rc != nil && rc.IsConnected() {
-				add(u)
+				addLocked(u, 1)
 			}
 		}
 		for u := range c.ConnectedRelays {
-			add(u)
+			addLocked(u, 1)
 		}
 		for u := range c.RelayConns {
-			add(u)
+			addLocked(u, 2)
 		}
 		c.mu.RUnlock()
+	}
+
+	sort.SliceStable(cands, func(i, j int) bool {
+		return cands[i].priority < cands[j].priority
+	})
+
+	out := make([]string, 0, len(cands))
+	for _, cand := range cands {
+		out = append(out, cand.url)
 	}
 	return out
 }
@@ -267,6 +308,9 @@ func fetchRelayMediaBatch(ctx context.Context, ws *WSConn, pubKeyHex, blobID str
 	}()
 
 	deadline := time.Now().Add(15 * time.Second)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
 	prefix := blobID + ":"
 	for {
 		if ctx.Err() != nil {
@@ -312,9 +356,30 @@ func fetchRelayMediaBatch(ctx context.Context, ws *WSConn, pubKeyHex, blobID str
 	}
 }
 
+const (
+	sub16UploadWorkers   = 4
+	sub16DownloadWorkers = 4
+)
+
+func verifyRelayMediaChunkReadBack(ctx context.Context, ws *WSConn, pubKeyHex, blobID string, chunkIdx int, expectedEventID string) bool {
+	if ws == nil || expectedEventID == "" {
+		return false
+	}
+	rbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	dTag := fmt.Sprintf("%s:%d", blobID, chunkIdx)
+	got, err := fetchRelayMediaBatch(rbCtx, ws, pubKeyHex, blobID, []string{dTag})
+	if err != nil {
+		return false
+	}
+	ev, ok := got[chunkIdx]
+	return ok && ev != nil && ev.ID == expectedEventID
+}
+
 // UploadFileViaNostrRelays encrypts filePath (<= 50 MiB) into 32 KiB Kind 30101 Chunked AEAD v2
-// events and publishes them in pipelined batches with NIP-20 OK tracking, capability probing,
-// adaptive rate-limit backoff, and missing-chunk resume keyed by sessionID.
+// events (or 8 KiB emergency Sub-16KB rotated-WS events for <= 15 MiB when all relays stall at 16 KiB)
+// and publishes them with NIP-20 OK tracking, chunk-0 read-back verification, mid-batch WS reconnect
+// / failover, adaptive rate-limit backoff, and missing-chunk resume keyed by sessionID.
 func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, filePath, fileName string, onProgress func(uploaded, total int64)) (*media.MediaRef, error) {
 	fi, err := os.Stat(filePath)
 	if err != nil {
@@ -380,14 +445,53 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		return buildMediaRefFromRelayRef(state.ref), nil
 	}
 
-	// 1. Capability probe: publish probeIdx to candidate relays, keep up to relayMediaMaxReplicas that ACK OK: true
+	// 1. Capability probe + chunk read-back verification: publish probeIdx to candidate relays,
+	// verify via REQ read-back to disqualify ephemeral black-hole relays, keep up to relayMediaMaxReplicas.
 	type relayConnWrap struct {
-		url string
-		ws  *WSConn
+		url        string
+		ws         *WSConn
+		reconnects int
 	}
 	var accepting []*relayConnWrap
+	probedRelays := make(map[string]bool, len(candidateRelays))
+	confirmedRelays := make(map[string]bool)
+	var confirmedRelayOrder []string
+	recordConfirmedRelay := func(u string) {
+		if !confirmedRelays[u] {
+			confirmedRelays[u] = true
+			confirmedRelayOrder = append(confirmedRelayOrder, u)
+		}
+	}
+
 	var lastReject string
 	probeEv := state.events[probeIdx]
+
+	probeCandidate := func(rURL string) (*relayConnWrap, string) {
+		ws, dErr := c.dialRelayMediaWS(ctx, rURL)
+		if dErr != nil {
+			return nil, dErr.Error()
+		}
+		acc, rej, pErr := publishRelayMediaBatch(ctx, ws, []*models.Event{probeEv})
+		if pErr != nil || !acc[probeEv.ID] {
+			reason := ""
+			if rReason, ok := rej[probeEv.ID]; ok && rReason != "" {
+				reason = fmt.Sprintf("%s: %s", rURL, rReason)
+			} else if pErr != nil {
+				reason = fmt.Sprintf("%s: %v", rURL, pErr)
+			} else {
+				reason = fmt.Sprintf("%s: probe not confirmed", rURL)
+			}
+			ws.Close()
+			return nil, reason
+		}
+		// Chunk read-back verification: disqualify ephemeral black-hole relays that ACK OK:true without persisting!
+		if !verifyRelayMediaChunkReadBack(ctx, ws, state.ref.PubKeyHex, state.ref.BlobID, probeIdx, probeEv.ID) {
+			ws.Close()
+			logger.Log("RELAY_MEDIA", "Disqualified black-hole relay %s (OK:true on chunk %d but REQ read-back empty)", rURL, probeIdx)
+			return nil, fmt.Sprintf("%s: failed chunk-%d read-back verification (black-hole relay)", rURL, probeIdx)
+		}
+		return &relayConnWrap{url: rURL, ws: ws}, ""
+	}
 
 	for _, rURL := range candidateRelays {
 		if len(accepting) >= relayMediaMaxReplicas {
@@ -396,21 +500,13 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		if ctx.Err() != nil {
 			break
 		}
-		ws, dErr := c.dialRelayMediaWS(ctx, rURL)
-		if dErr != nil {
-			lastReject = dErr.Error()
-			continue
-		}
-		acc, rej, pErr := publishRelayMediaBatch(ctx, ws, []*models.Event{probeEv})
-		if pErr == nil && acc[probeEv.ID] {
-			accepting = append(accepting, &relayConnWrap{url: rURL, ws: ws})
-		} else {
-			if rReason, ok := rej[probeEv.ID]; ok && rReason != "" {
-				lastReject = fmt.Sprintf("%s: %s", rURL, rReason)
-			} else if pErr != nil {
-				lastReject = fmt.Sprintf("%s: %v", rURL, pErr)
-			}
-			ws.Close()
+		probedRelays[rURL] = true
+		rw, rejReason := probeCandidate(rURL)
+		if rw != nil {
+			accepting = append(accepting, rw)
+			recordConfirmedRelay(rURL)
+		} else if rejReason != "" {
+			lastReject = rejReason
 		}
 	}
 
@@ -422,7 +518,18 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		}
 	}()
 
+	// If NO relay accepted a 32 KiB probe chunk (e.g. all connections stalled at ~16 KiB DPI cutoff),
+	// automatically fall back to emergency Sub-16KB (8 KiB chunks, 1 event per rotated WS) for <= 15 MiB files!
 	if len(accepting) == 0 {
+		if ctx.Err() == nil && fi.Size() <= media.MaxRelayMediaSub16KBBytes {
+			logger.Log("RELAY_MEDIA", "32 KiB relay probe failed across %d relays (%s); attempting emergency Sub-16KB (8 KiB) rotated-WS mode for %s (%d bytes)",
+				len(candidateRelays), lastReject, fileName, fi.Size())
+			if subRef, subErr := c.uploadFileViaNostrRelaysSub16KB(ctx, sessionID, filePath, fileName, candidateRelays, onProgress); subErr == nil && subRef != nil {
+				return subRef, nil
+			} else if subErr != nil {
+				lastReject = fmt.Sprintf("32KiB=%s; sub16KiB=%v", lastReject, subErr)
+			}
+		}
 		return nil, fmt.Errorf("no connected Nostr relay accepted Kind %d media chunks (%s)", media.RelayMediaChunkKind, lastReject)
 	}
 
@@ -454,7 +561,55 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 	}
 	state.mu.Unlock()
 
-	// 3. Publish remaining chunks in pipelined batches with adaptive rate-limit backoff
+	// Helper to recover dropped WebSocket connections or promote an unused vetted candidate relay mid-upload.
+	recoverDroppedRelays := func() int {
+		liveCount := 0
+		var survivors []*relayConnWrap
+		for _, rw := range accepting {
+			if rw == nil {
+				continue
+			}
+			if rw.ws != nil {
+				survivors = append(survivors, rw)
+				liveCount++
+				continue
+			}
+			// Attempt to reconnect dropped relay up to 2 times without losing state.confirmed.
+			if rw.reconnects < 2 && ctx.Err() == nil {
+				rw.reconnects++
+				if newWS, dErr := c.dialRelayMediaWS(ctx, rw.url); dErr == nil {
+					logger.Log("RELAY_MEDIA", "Reconnected dropped relay %s mid-upload (attempt %d)", rw.url, rw.reconnects)
+					rw.ws = newWS
+					survivors = append(survivors, rw)
+					liveCount++
+					continue
+				}
+			}
+			logger.Log("RELAY_MEDIA", "Retiring dead relay %s mid-upload; seeking unused candidate", rw.url)
+		}
+		accepting = survivors
+
+		// Promote unused vetted candidates if active relay count fell below target (especially if 0 live!).
+		for _, rURL := range candidateRelays {
+			if len(accepting) >= relayMediaMaxReplicas || ctx.Err() != nil {
+				break
+			}
+			if probedRelays[rURL] {
+				continue
+			}
+			probedRelays[rURL] = true
+			rw, _ := probeCandidate(rURL)
+			if rw != nil {
+				accepting = append(accepting, rw)
+				recordConfirmedRelay(rURL)
+				liveCount++
+				logger.Log("RELAY_MEDIA", "Promoted failover relay %s mid-upload", rURL)
+			}
+		}
+		return liveCount
+	}
+
+	// 3. Publish remaining chunks in pipelined batches with adaptive rate-limit backoff & mid-batch reconnect/failover
 	for offset := 0; offset < len(remaining); offset += relayMediaBatchSize {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -467,10 +622,14 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		pendingIdxs := append([]int{}, batchIdxs...)
 
 		backoff := 150 * time.Millisecond
-		for attempt := 0; attempt < 4 && len(pendingIdxs) > 0; attempt++ {
+		for attempt := 0; attempt < 5 && len(pendingIdxs) > 0; attempt++ {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if recoverDroppedRelays() == 0 {
+				break
+			}
+
 			batchEvs := make([]*models.Event, 0, len(pendingIdxs))
 			evIDToIdx := make(map[string]int, len(pendingIdxs))
 			for _, idx := range pendingIdxs {
@@ -493,6 +652,9 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 					acc, rej, bErr := publishRelayMediaBatch(ctx, target.ws, batchEvs)
 					batchMu.Lock()
 					defer batchMu.Unlock()
+					if len(acc) > 0 {
+						recordConfirmedRelay(target.url)
+					}
 					for id := range acc {
 						if idx, ok := evIDToIdx[id]; ok {
 							batchConfirmed[idx] = true
@@ -505,7 +667,9 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 						}
 					}
 					if bErr != nil {
-						logger.Log("RELAY_MEDIA", "Batch publish warning on %s: %v", target.url, bErr)
+						logger.Log("RELAY_MEDIA", "Batch publish warning on %s (closing WS for reconnect/failover): %v", target.url, bErr)
+						target.ws.Close()
+						target.ws = nil
 					}
 				}(rw)
 			}
@@ -543,12 +707,8 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		}
 	}
 
-	// All chunks confirmed! Finalize URL with accepting relays and clear resume state
-	acceptingURLs := make([]string, 0, len(accepting))
-	for _, rw := range accepting {
-		acceptingURLs = append(acceptingURLs, rw.url)
-	}
-	state.ref.Relays = acceptingURLs
+	// All chunks confirmed! Finalize URL with all relays holding chunks and clear resume state
+	state.ref.Relays = confirmedRelayOrder
 	state.ref.URL = media.ConstructNostrMediaURL(
 		state.ref.BlobID,
 		state.ref.PubKeyHex,
@@ -560,7 +720,7 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 		state.ref.MimeType,
 		state.ref.FileName,
 		state.ref.Size,
-		acceptingURLs,
+		confirmedRelayOrder,
 	)
 
 	if sessionID != "" {
@@ -570,6 +730,189 @@ func (c *NostrClient) UploadFileViaNostrRelays(ctx context.Context, sessionID, f
 	}
 
 	return buildMediaRefFromRelayRef(state.ref), nil
+}
+
+// uploadFileViaNostrRelaysSub16KB publishes <= 15 MiB files as 8 KiB chunks (cs=8192, ~11.3 KiB event
+// frame) rotating a fresh WebSocket connection for every single event across 4 concurrent workers
+// so every TCP flow remains strictly under ~16 KiB per-connection DPI cutoffs.
+func (c *NostrClient) uploadFileViaNostrRelaysSub16KB(
+	ctx context.Context,
+	sessionID string,
+	filePath string,
+	fileName string,
+	candidateRelays []string,
+	onProgress func(uploaded, total int64),
+) (*media.MediaRef, error) {
+	ref, events, err := media.EncryptFileToRelayMediaChunksWithSize(filePath, fileName, candidateRelays, media.RelayMediaSub16KBChunkSize)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, errors.New("no chunks generated for Sub-16KB relay media")
+	}
+
+	publishOneRotated := func(parentCtx context.Context, rURL string, ev *models.Event) error {
+		ws, dErr := c.dialRelayMediaWS(parentCtx, rURL)
+		if dErr != nil {
+			return dErr
+		}
+		defer ws.Close()
+		acc, rej, pErr := publishRelayMediaBatch(parentCtx, ws, []*models.Event{ev})
+		if pErr != nil {
+			return pErr
+		}
+		if !acc[ev.ID] {
+			if reason := rej[ev.ID]; reason != "" {
+				return errors.New(reason)
+			}
+			return errors.New("chunk not accepted")
+		}
+		return nil
+	}
+
+	// Probe chunk 0 via fresh WS publish + SEPARATE fresh WS REQ read-back (each TCP flow < 13 KiB!).
+	probeEv := events[0]
+	var verifiedRelays []string
+	var lastErr error
+	for _, rURL := range candidateRelays {
+		if len(verifiedRelays) >= relayMediaMaxReplicas || ctx.Err() != nil {
+			break
+		}
+		if pErr := publishOneRotated(ctx, rURL, probeEv); pErr != nil {
+			lastErr = pErr
+			continue
+		}
+		rbWS, dErr := c.dialRelayMediaWS(ctx, rURL)
+		if dErr != nil {
+			lastErr = dErr
+			continue
+		}
+		okRB := verifyRelayMediaChunkReadBack(ctx, rbWS, ref.PubKeyHex, ref.BlobID, 0, probeEv.ID)
+		rbWS.Close()
+		if !okRB {
+			lastErr = fmt.Errorf("%s failed Sub-16KB read-back", rURL)
+			continue
+		}
+		verifiedRelays = append(verifiedRelays, rURL)
+	}
+	if len(verifiedRelays) == 0 {
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, errors.New("no relay passed Sub-16KB chunk-0 probe and read-back")
+	}
+
+	var confirmed atomic.Int64
+	confirmed.Store(1)
+	if onProgress != nil {
+		done := ref.ChunkSize
+		if done > ref.Size {
+			done = ref.Size
+		}
+		onProgress(done, ref.Size)
+	}
+
+	if len(events) > 1 {
+		workCtx, workCancel := context.WithCancel(ctx)
+		defer workCancel()
+
+		jobCh := make(chan int, len(events)-1)
+		for idx := 1; idx < len(events); idx++ {
+			jobCh <- idx
+		}
+		close(jobCh)
+
+		var firstErrMu sync.Mutex
+		var firstErr error
+		setErr := func(e error) {
+			firstErrMu.Lock()
+			if firstErr == nil {
+				firstErr = e
+				workCancel()
+			}
+			firstErrMu.Unlock()
+		}
+
+		workers := sub16UploadWorkers
+		if len(events)-1 < workers {
+			workers = len(events) - 1
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobCh {
+					if workCtx.Err() != nil {
+						return
+					}
+					ev := events[idx]
+					okAny := false
+					var chunkErr error
+					for attempt := 0; attempt < 3 && !okAny && workCtx.Err() == nil; attempt++ {
+						for _, rURL := range verifiedRelays {
+							if err := publishOneRotated(workCtx, rURL, ev); err == nil {
+								okAny = true
+							} else {
+								chunkErr = err
+							}
+						}
+						if !okAny {
+							select {
+							case <-workCtx.Done():
+								return
+							case <-time.After(time.Duration(attempt+1) * 150 * time.Millisecond):
+							}
+						}
+					}
+					if !okAny {
+						setErr(fmt.Errorf("Sub-16KB chunk %d/%d failed: %v", idx, len(events), chunkErr))
+						return
+					}
+					nDone := confirmed.Add(1)
+					if onProgress != nil {
+						doneBytes := nDone * ref.ChunkSize
+						if doneBytes > ref.Size {
+							doneBytes = ref.Size
+						}
+						onProgress(doneBytes, ref.Size)
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if confirmed.Load() != int64(len(events)) {
+			return nil, fmt.Errorf("Sub-16KB upload incomplete (%d/%d chunks confirmed)", confirmed.Load(), len(events))
+		}
+	}
+
+	ref.Relays = verifiedRelays
+	ref.URL = media.ConstructNostrMediaURL(
+		ref.BlobID,
+		ref.PubKeyHex,
+		ref.KeyHex,
+		ref.NonceHex,
+		ref.ChunkSize,
+		ref.TotalChunks,
+		ref.OriginalX,
+		ref.MimeType,
+		ref.FileName,
+		ref.Size,
+		verifiedRelays,
+	)
+
+	if sessionID != "" {
+		c.mu.Lock()
+		delete(c.relayMediaSessions, sessionID)
+		c.mu.Unlock()
+	}
+	return buildMediaRefFromRelayRef(ref), nil
 }
 
 func buildMediaRefFromRelayRef(r *media.RelayMediaRef) *media.MediaRef {
@@ -590,8 +933,79 @@ func buildMediaRefFromRelayRef(r *media.RelayMediaRef) *media.MediaRef {
 	}
 }
 
+// fetchRelayMediaRotatedSingleChunks fetches missing chunks one-by-one across fresh short-lived
+// WebSocket connections (4 workers) so each TCP flow remains strictly under ~16 KiB DPI cutoffs.
+func (c *NostrClient) fetchRelayMediaRotatedSingleChunks(
+	ctx context.Context,
+	ref *media.RelayMediaRef,
+	missing []int,
+	relays []string,
+	chunks map[int]*models.Event,
+	onProgress func(downloaded, total int64),
+) {
+	if len(missing) == 0 || len(relays) == 0 {
+		return
+	}
+	var chunksMu sync.Mutex
+	jobCh := make(chan int, len(missing))
+	for _, idx := range missing {
+		jobCh <- idx
+	}
+	close(jobCh)
+
+	workers := sub16DownloadWorkers
+	if len(missing) < workers {
+		workers = len(missing)
+	}
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobCh {
+				if ctx.Err() != nil {
+					return
+				}
+				dTag := fmt.Sprintf("%s:%d", ref.BlobID, idx)
+				fetched := false
+				for _, rURL := range relays {
+					if fetched || ctx.Err() != nil {
+						break
+					}
+					for attempt := 0; attempt < 2 && !fetched && ctx.Err() == nil; attempt++ {
+						ws, dErr := c.dialRelayMediaWS(ctx, rURL)
+						if dErr != nil {
+							break
+						}
+						got, _ := fetchRelayMediaBatch(ctx, ws, ref.PubKeyHex, ref.BlobID, []string{dTag})
+						ws.Close()
+						if ev, ok := got[idx]; ok && ev != nil && crypto.VerifyNostrEvent(ev) == nil {
+							chunksMu.Lock()
+							if _, exists := chunks[idx]; !exists {
+								chunks[idx] = ev
+							}
+							gotCount := len(chunks)
+							chunksMu.Unlock()
+							fetched = true
+							if onProgress != nil {
+								doneBytes := int64(gotCount) * ref.ChunkSize
+								if doneBytes > ref.Size {
+									doneBytes = ref.Size
+								}
+								onProgress(doneBytes, ref.Size)
+							}
+						}
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 // DownloadRelayMediaToFile fetches all Kind 30101 chunks for a nostr-media:// URL from
 // hinted and connected Nostr relays, verifies GCM + SHA-256, and writes plaintext to a 0600 temp file.
+// Uses single-chunk rotated-WS connections automatically for cs <= 8 KiB attachments or when batch fetches stall.
 func (c *NostrClient) DownloadRelayMediaToFile(ctx context.Context, mediaURL string, onProgress func(downloaded, total int64)) (string, *media.MediaRef, error) {
 	ref, err := media.ParseNostrMediaURL(mediaURL)
 	if err != nil {
@@ -604,62 +1018,83 @@ func (c *NostrClient) DownloadRelayMediaToFile(ctx context.Context, mediaURL str
 	}
 
 	chunks := make(map[int]*models.Event, ref.TotalChunks)
-	for _, rURL := range relays {
-		if len(chunks) >= ref.TotalChunks {
-			break
-		}
-		if ctx.Err() != nil {
-			return "", nil, ctx.Err()
-		}
-		ws, dErr := c.dialRelayMediaWS(ctx, rURL)
-		if dErr != nil {
-			continue
-		}
 
-		// Collect missing chunk indices
-		var missing []int
+	// Fast path for Sub-16KB (<= 8 KiB) attachments: fetch 1 chunk per fresh WS connection so every flow stays < 16 KiB.
+	if ref.ChunkSize <= media.RelayMediaSub16KBChunkSize {
+		allMissing := make([]int, ref.TotalChunks)
 		for i := 0; i < ref.TotalChunks; i++ {
-			if _, ok := chunks[i]; !ok {
-				missing = append(missing, i)
-			}
+			allMissing[i] = i
 		}
-
-		for offset := 0; offset < len(missing); offset += relayMediaFetchBatchSize {
-			if ctx.Err() != nil {
-				ws.Close()
-				return "", nil, ctx.Err()
-			}
-			end := offset + relayMediaFetchBatchSize
-			if end > len(missing) {
-				end = len(missing)
-			}
-			dTags := make([]string, 0, end-offset)
-			for _, idx := range missing[offset:end] {
-				dTags = append(dTags, fmt.Sprintf("%s:%d", ref.BlobID, idx))
-			}
-			got, fErr := fetchRelayMediaBatch(ctx, ws, ref.PubKeyHex, ref.BlobID, dTags)
-			for idx, ev := range got {
-				if idx < 0 || idx >= ref.TotalChunks || ev == nil {
-					continue
-				}
-				if _, exists := chunks[idx]; !exists {
-					if crypto.VerifyNostrEvent(ev) == nil {
-						chunks[idx] = ev
-					}
-				}
-			}
-			if onProgress != nil {
-				doneBytes := int64(len(chunks)) * ref.ChunkSize
-				if doneBytes > ref.Size {
-					doneBytes = ref.Size
-				}
-				onProgress(doneBytes, ref.Size)
-			}
-			if fErr != nil {
+		c.fetchRelayMediaRotatedSingleChunks(ctx, ref, allMissing, relays, chunks, onProgress)
+	} else {
+		for _, rURL := range relays {
+			if len(chunks) >= ref.TotalChunks {
 				break
 			}
+			if ctx.Err() != nil {
+				return "", nil, ctx.Err()
+			}
+			ws, dErr := c.dialRelayMediaWS(ctx, rURL)
+			if dErr != nil {
+				continue
+			}
+
+			// Collect missing chunk indices
+			var missing []int
+			for i := 0; i < ref.TotalChunks; i++ {
+				if _, ok := chunks[i]; !ok {
+					missing = append(missing, i)
+				}
+			}
+
+			for offset := 0; offset < len(missing); offset += relayMediaFetchBatchSize {
+				if ctx.Err() != nil {
+					ws.Close()
+					return "", nil, ctx.Err()
+				}
+				end := offset + relayMediaFetchBatchSize
+				if end > len(missing) {
+					end = len(missing)
+				}
+				dTags := make([]string, 0, end-offset)
+				for _, idx := range missing[offset:end] {
+					dTags = append(dTags, fmt.Sprintf("%s:%d", ref.BlobID, idx))
+				}
+				got, fErr := fetchRelayMediaBatch(ctx, ws, ref.PubKeyHex, ref.BlobID, dTags)
+				for idx, ev := range got {
+					if idx < 0 || idx >= ref.TotalChunks || ev == nil {
+						continue
+					}
+					if _, exists := chunks[idx]; !exists {
+						if crypto.VerifyNostrEvent(ev) == nil {
+							chunks[idx] = ev
+						}
+					}
+				}
+				if onProgress != nil {
+					doneBytes := int64(len(chunks)) * ref.ChunkSize
+					if doneBytes > ref.Size {
+						doneBytes = ref.Size
+					}
+					onProgress(doneBytes, ref.Size)
+				}
+				if fErr != nil {
+					break
+				}
+			}
+			ws.Close()
 		}
-		ws.Close()
+
+		// If batch fetches left missing chunks (e.g. mid-batch stall), fall back to single-chunk rotated-WS fetches!
+		if len(chunks) < ref.TotalChunks && ctx.Err() == nil {
+			var remainingMissing []int
+			for i := 0; i < ref.TotalChunks; i++ {
+				if _, ok := chunks[i]; !ok {
+					remainingMissing = append(remainingMissing, i)
+				}
+			}
+			c.fetchRelayMediaRotatedSingleChunks(ctx, ref, remainingMissing, relays, chunks, onProgress)
+		}
 	}
 
 	if len(chunks) < ref.TotalChunks {
@@ -691,7 +1126,25 @@ func (c *NostrClient) uploadMediaWithFallback(
 
 	var ref *media.MediaRef
 	var upErr error
-	if totalSize <= media.MediaV2ThresholdBytes && len(inlineBytes) > 0 {
+	if totalSize > media.MultiBlockV3ThresholdBytes {
+		cleanName := media.SanitizeFilename(fileName)
+		resumeDir := ""
+		if c.Storage != nil && c.Storage.DataDir != "" {
+			resumeDir = filepath.Join(c.Storage.DataDir, "tmp")
+		}
+		ref, upErr = media.UploadEncryptedMediaFileV3WithResume(
+			ctx,
+			c.TorMgr,
+			"",
+			filePath,
+			cleanName,
+			media.MultiBlockUploadOptions{
+				SessionID: sessionID,
+				ResumeDir: resumeDir,
+			},
+			onProg,
+		)
+	} else if totalSize <= media.MediaV2ThresholdBytes && len(inlineBytes) > 0 {
 		csCfgOut := c.GetContentSecurityConfig(c.TorMgr != nil && !c.TorMgr.AllowDirectFallback)
 		processed, cleanName := media.ProcessOutboundAttachment(inlineBytes, fileName, csCfgOut)
 		_ = c.WithPrivKey(func(priv []byte) error {
@@ -1062,3 +1515,58 @@ func (c *NostrClient) HasAttachmentPath(targetPath string) bool {
 	}
 	return false
 }
+
+// wireSecretGroupsMediaTransport wires c.SecretGroups to NostrClient's unified streaming E2E media pipeline
+// (Blossom with Stall Watchdog, Multi-Block v=3, Sub-12KB Range fallback, and Kind 30101 fallback),
+// strictly enforcing secret-mode Tor-only fail-closed policy on both upload and download.
+func (c *NostrClient) wireSecretGroupsMediaTransport() {
+	if c == nil || c.SecretGroups == nil {
+		return
+	}
+	c.SecretGroups.SetMediaTransport(
+		func(ctx context.Context, sessionID, filePath, fileName string, fileSize int64, onProgress func(uploaded, total int64)) (string, error) {
+			if c.TorMgr != nil && c.TorMgr.IsStrictTorOnly() && !c.TorMgr.CheckTorAvailability() {
+				return "", errors.New("secret mode requires Tor for media uploads (fail-closed)")
+			}
+			// Pass inlineBytes=nil so uploadMediaWithFallback always streams directly from disk.
+			ref, err := c.uploadMediaWithFallback(ctx, sessionID, filePath, fileName, fileSize, nil, onProgress)
+			if err != nil {
+				return "", err
+			}
+			if ref == nil || strings.TrimSpace(ref.URL) == "" {
+				return "", errors.New("empty media reference returned by uploader")
+			}
+			return ref.URL, nil
+		},
+		func(ctx context.Context, mediaURL, senderPK string) (string, string, error) {
+			allowDirect := true
+			if c.TorMgr != nil {
+				if c.TorMgr.IsStrictTorOnly() {
+					allowDirect = false
+					if !c.TorMgr.CheckTorAvailability() {
+						return "", "", errors.New("secret mode requires Tor for media downloads (fail-closed)")
+					}
+				} else {
+					allowDirect = c.TorMgr.IsDirectFallbackAllowed()
+				}
+			}
+			savedPath, err := c.DownloadAndDecryptMediaWithConfirm(mediaURL, allowDirect, true, senderPK, true)
+			if err != nil {
+				return "", "", err
+			}
+			var verifiedOrigSHA string
+			if media.IsNostrMediaURL(mediaURL) {
+				if rRef, pErr := media.ParseNostrMediaURL(mediaURL); pErr == nil && rRef != nil {
+					verifiedOrigSHA = rRef.OriginalX
+				}
+			} else if mRef, pErr := media.ParseMediaURLWithFragment(mediaURL); pErr == nil && mRef != nil {
+				if mRef.Version == media.MediaVersionV2 || mRef.Version == media.MediaVersionV3 ||
+					(mRef.KeyHex != "" && mRef.NonceHex != "") {
+					verifiedOrigSHA = mRef.OriginalX
+				}
+			}
+			return savedPath, verifiedOrigSHA, nil
+		},
+	)
+}
+

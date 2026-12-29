@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,9 +41,11 @@ const (
 	MediaVersionV1 = 1
 	// MediaVersionV2 is the streaming Chunked AEAD AES-256-GCM media format.
 	MediaVersionV2 = 2
+	// MediaVersionV3 is the Multi-Block Chunked Blossom format (4 MiB independent blocks + encrypted manifest).
+	MediaVersionV3 = 3
 
-	// MinChunkSize is the minimum allowed Chunked AEAD v2 plaintext chunk size (32 KiB, matching Nostr relay chunking).
-	MinChunkSize int64 = 32 * 1024
+	// MinChunkSize is the minimum allowed Chunked AEAD v2 plaintext chunk size (8 KiB for Sub-16KB DPI-resilient relay chunking).
+	MinChunkSize int64 = 8 * 1024
 	// DefaultChunkSize is the default Chunked AEAD v2 plaintext chunk size (1 MiB).
 	DefaultChunkSize int64 = 1024 * 1024
 	// MaxChunkSize is the maximum allowed Chunked AEAD v2 plaintext chunk size (4 MiB).
@@ -107,7 +108,7 @@ func HardPlatformV2DiskCeiling() int64 {
 	return HardDesktopV2DiskCeiling
 }
 
-// ValidateChunkSize ensures cs is strictly within [64 KiB, 4 MiB] before any buffer allocation.
+// ValidateChunkSize ensures cs is strictly within [8 KiB, 4 MiB] before any buffer allocation.
 func ValidateChunkSize(cs int64) error {
 	if cs < MinChunkSize || cs > MaxChunkSize {
 		return fmt.Errorf("chunk size %d out of allowed range [%d, %d]", cs, MinChunkSize, MaxChunkSize)
@@ -152,6 +153,18 @@ type ChunkedAEADEncryptResult struct {
 // in O(chunkSize) working memory. If chunkSize == 0, DefaultChunkSize (1 MiB) is used.
 // The final chunk is zero-padded so the total encrypted blob size aligns with CalculatePaddedBlobSize.
 func EncryptStreamChunkedAEAD(src io.Reader, dst io.Writer, origSize int64, chunkSize int64) (*ChunkedAEADEncryptResult, error) {
+	key := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, key); err != nil {
+		return nil, fmt.Errorf("failed to generate v2 key: %w", err)
+	}
+	baseNonce := make([]byte, 12)
+	if _, err := io.ReadFull(rand.Reader, baseNonce); err != nil {
+		return nil, fmt.Errorf("failed to generate v2 nonce: %w", err)
+	}
+	return encryptStreamChunkedAEADWithKeys(src, dst, origSize, chunkSize, key, baseNonce)
+}
+
+func encryptStreamChunkedAEADWithKeys(src io.Reader, dst io.Writer, origSize int64, chunkSize int64, key, baseNonce []byte) (*ChunkedAEADEncryptResult, error) {
 	if src == nil || dst == nil {
 		return nil, errors.New("src and dst must be non-nil")
 	}
@@ -164,14 +177,11 @@ func EncryptStreamChunkedAEAD(src io.Reader, dst io.Writer, origSize int64, chun
 	if err := ValidateChunkSize(chunkSize); err != nil {
 		return nil, err
 	}
-
-	key := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return nil, fmt.Errorf("failed to generate v2 key: %w", err)
+	if len(key) != 32 {
+		return nil, errors.New("key must be 32 bytes")
 	}
-	baseNonce := make([]byte, 12)
-	if _, err := io.ReadFull(rand.Reader, baseNonce); err != nil {
-		return nil, fmt.Errorf("failed to generate v2 nonce: %w", err)
+	if len(baseNonce) != 12 {
+		return nil, errors.New("nonce must be 12 bytes")
 	}
 
 	block, err := aes.NewCipher(key)
@@ -258,7 +268,7 @@ func EncryptStreamChunkedAEAD(src io.Reader, dst io.Writer, origSize int64, chun
 }
 
 // DecryptStreamChunkedAEAD decrypts a Chunked AEAD v2 stream from src into dst in O(chunkSize) working RAM.
-// It enforces chunkSize in [64 KiB, 4 MiB], authenticates each chunk index + finality + origSize in GCM AAD,
+// It enforces chunkSize in [8 KiB, 4 MiB], authenticates each chunk index + finality + origSize in GCM AAD,
 // truncates Blossom final-chunk padding to origSize, verifies strict EOF with zero trailing bytes,
 // and verifies streaming SHA-256 against expectedOrigSHA (required non-empty 64-hex).
 func DecryptStreamChunkedAEAD(src io.Reader, dst io.Writer, key, baseNonce []byte, chunkSize, origSize int64, expectedOrigSHA string) (int64, error) {
@@ -457,206 +467,27 @@ func UploadEncryptedMediaFileV2(ctx context.Context, torMgr *tor.TorManager, ser
 	keyHex := hex.EncodeToString(encRes.Key)
 	nonceHex := hex.EncodeToString(encRes.Nonce)
 
-	servers := append([]string{}, DefaultBlossomServers...)
-	isMedia := strings.HasPrefix(mimeType, "image/") || strings.HasPrefix(mimeType, "video/") || strings.HasPrefix(mimeType, "audio/")
-	if !isMedia {
-		var reordered []string
-		for _, s := range servers {
-			if strings.Contains(s, "nostr.download") {
-				reordered = append([]string{s}, reordered...)
-			} else {
-				reordered = append(reordered, s)
+	servers := buildBlossomServerCandidates(serverBaseURL, mimeType)
+
+	blobDownloadURL, _, err := uploadBlobToBlossomServers(
+		ctx,
+		torMgr,
+		servers,
+		mimeType,
+		blobHashHex,
+		encRes.BlobSize,
+		func() (io.Reader, error) {
+			if _, sErr := encTmp.Seek(0, io.SeekStart); sErr != nil {
+				return nil, fmt.Errorf("failed to rewind encrypted temp file: %w", sErr)
 			}
-		}
-		servers = reordered
-	}
-	if serverBaseURL != "" {
-		servers = append([]string{serverBaseURL}, servers...)
-	}
-
-	serverTimeout := CalculateUploadTimeout(origSize)
-	var httpClient *http.Client
-	if torMgr != nil {
-		httpClient = torMgr.GetHTTPClient(0)
-	} else {
-		httpClient = (&tor.TorManager{}).GetHTTPClient(0)
-	}
-
-	doUpload := func(reqCtx context.Context, uploadTo string) (*http.Response, error) {
-		if _, sErr := encTmp.Seek(0, io.SeekStart); sErr != nil {
-			return nil, fmt.Errorf("failed to rewind encrypted temp file: %w", sErr)
-		}
-		pr := &progressReader{
-			reader:     encTmp,
-			total:      encRes.BlobSize,
-			onProgress: onProgress,
-		}
-		req, rErr := http.NewRequestWithContext(reqCtx, http.MethodPut, uploadTo, pr)
-		if rErr != nil {
-			return nil, rErr
-		}
-		req.ContentLength = encRes.BlobSize
-		reqContentType := mimeType
-		if reqContentType == "" {
-			reqContentType = "application/octet-stream"
-		}
-		req.Header.Set("Content-Type", reqContentType)
-		req.Header.Set("X-SHA-256", blobHashHex)
-		req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-		if len(uploadPriv) == 32 && uploadPub != "" {
-			if authHeader, authErr := BuildBlossomAuthHeader(blobHashHex, uploadPriv, uploadPub); authErr == nil {
-				req.Header.Set("Authorization", authHeader)
-			}
-		}
-		return httpClient.Do(req)
-	}
-
-	var resp *http.Response
-	var lastErr error
-	var successfulServer string
-	attempted := make(map[string]bool)
-
-	preflightTimeout := BlossomPreflightTimeout
-	if preflightTimeout <= 0 {
-		preflightTimeout = 12 * time.Second
-	}
-
-	reqContentType := mimeType
-	if reqContentType == "" {
-		reqContentType = "application/octet-stream"
-	}
-
-	for _, s := range servers {
-		sClean := strings.TrimRight(s, "/")
-		if attempted[sClean] {
-			continue
-		}
-		attempted[sClean] = true
-
-		targetBlobURL := fmt.Sprintf("%s/%s", sClean, blobHashHex)
-		targetUploadURL := fmt.Sprintf("%s/upload", sClean)
-
-		// 1. Bounded-timeout HEAD /<sha256> existence check (also detects blocked/unreachable servers fast)
-		preCtx, preCancel := context.WithTimeout(ctx, preflightTimeout)
-		if headReq, headErr := http.NewRequestWithContext(preCtx, http.MethodHead, targetBlobURL, nil); headErr == nil {
-			headReq.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-			headResp, errH := httpClient.Do(headReq)
-			if errH != nil {
-				preCancel()
-				lastErr = fmt.Errorf("blossom server '%s' unreachable on preflight: %w", sClean, errH)
-				continue
-			}
-			if headResp != nil {
-				headResp.Body.Close()
-				if headResp.StatusCode == http.StatusOK {
-					preCancel()
-					fullURL := ConstructMediaURLV2(targetBlobURL, keyHex, nonceHex, encRes.ChunkSize, encRes.OrigSHA256, mimeType, fileName, origSize)
-					return &MediaRef{
-						URL:         fullURL,
-						DownloadURL: targetBlobURL,
-						Version:     MediaVersionV2,
-						ChunkSize:   encRes.ChunkSize,
-						KeyHex:      keyHex,
-						NonceHex:    nonceHex,
-						OriginalX:   encRes.OrigSHA256,
-						MimeType:    mimeType,
-						FileName:    fileName,
-						Size:        origSize,
-					}, nil
-				}
-			}
-		}
-
-		// 2. Bounded-timeout BUD-06 HEAD /upload preflight (catches 413/401/402/403/415 before streaming body)
-		if budReq, budErr := http.NewRequestWithContext(preCtx, http.MethodHead, targetUploadURL, nil); budErr == nil {
-			budReq.Header.Set("X-Content-Length", fmt.Sprintf("%d", encRes.BlobSize))
-			budReq.Header.Set("X-Content-Type", reqContentType)
-			budReq.Header.Set("X-SHA-256", blobHashHex)
-			budReq.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-			if len(uploadPriv) == 32 && uploadPub != "" {
-				if authHeader, authErr := BuildBlossomAuthHeader(blobHashHex, uploadPriv, uploadPub); authErr == nil {
-					budReq.Header.Set("Authorization", authHeader)
-				}
-			}
-			budResp, errB := httpClient.Do(budReq)
-			if errB != nil {
-				preCancel()
-				lastErr = fmt.Errorf("blossom server '%s' preflight failed: %w", sClean, errB)
-				continue
-			}
-			if budResp != nil {
-				reason := strings.TrimSpace(budResp.Header.Get("X-Reason"))
-				budResp.Body.Close()
-				if isTerminalBlossomStatus(budResp.StatusCode) {
-					preCancel()
-					if reason != "" {
-						lastErr = fmt.Errorf("blossom server '%s' rejected preflight with status %d: %s", sClean, budResp.StatusCode, reason)
-					} else {
-						lastErr = fmt.Errorf("blossom server '%s' rejected preflight with status %d", sClean, budResp.StatusCode)
-					}
-					continue
-				}
-			}
-		}
-		preCancel()
-
-		// 3. Stream PUT /upload (only fallback to BUD-01 PUT /<sha256> on 404/405, never on terminal rejections or timeouts)
-		serverCtx, serverCancel := context.WithTimeout(ctx, serverTimeout)
-		r, uErr := doUpload(serverCtx, targetUploadURL)
-		if uErr == nil && r != nil && (r.StatusCode == http.StatusNotFound || r.StatusCode == http.StatusMethodNotAllowed) {
-			if r.Body != nil {
-				r.Body.Close()
-			}
-			r2, err2 := doUpload(serverCtx, targetBlobURL)
-			if err2 == nil && r2 != nil && (r2.StatusCode == http.StatusOK || r2.StatusCode == http.StatusCreated) {
-				r = r2
-				uErr = nil
-			} else if r2 != nil {
-				r = r2
-				uErr = err2
-			} else {
-				r = nil
-				uErr = err2
-			}
-		}
-		if uErr == nil && r != nil && (r.StatusCode == http.StatusOK || r.StatusCode == http.StatusCreated) {
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-			resp = r
-			successfulServer = sClean
-			lastErr = nil
-			serverCancel()
-			break
-		}
-		if r != nil {
-			bodySnippet, _ := io.ReadAll(io.LimitReader(r.Body, 512))
-			r.Body.Close()
-			lastErr = fmt.Errorf("blossom server '%s' responded with status %d: %s", sClean, r.StatusCode, strings.TrimSpace(string(bodySnippet)))
-		} else if uErr != nil {
-			lastErr = fmt.Errorf("upload to '%s' failed: %w", sClean, uErr)
-		}
-		serverCancel()
-	}
-
-	if resp == nil {
-		if lastErr != nil {
-			return nil, fmt.Errorf("all Blossom v2 upload attempts failed. Last error: %w", lastErr)
-		}
-		return nil, errors.New("all Blossom v2 upload attempts failed")
-	}
-	defer resp.Body.Close()
-
-	var blossomResp struct {
-		URL string `json:"url"`
-		SHA string `json:"sha256"`
-	}
-	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	_ = json.Unmarshal(rawResp, &blossomResp)
-
-	blobDownloadURL := blossomResp.URL
-	if blobDownloadURL == "" {
-		blobDownloadURL = fmt.Sprintf("%s/%s", successfulServer, blobHashHex)
+			return encTmp, nil
+		},
+		uploadPriv,
+		uploadPub,
+		onProgress,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("all Blossom v2 upload attempts failed. Last error: %w", err)
 	}
 
 	fullURL := ConstructMediaURLV2(blobDownloadURL, keyHex, nonceHex, encRes.ChunkSize, encRes.OrigSHA256, mimeType, fileName, origSize)
@@ -761,34 +592,6 @@ func DownloadAndDecryptMediaV2ToFile(ctx context.Context, torMgr *tor.TorManager
 		httpClient = (&tor.TorManager{}).GetUntrustedHTTPClient(0)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ref.DownloadURL, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", nil, fmt.Errorf("download failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", nil, fmt.Errorf("blob download returned status %d", resp.StatusCode)
-	}
-
-	if resp.ContentLength > hardSpoolCeiling {
-		return "", nil, fmt.Errorf("%w: response length %d exceeds %d bytes", ErrMediaExceedsAbsoluteLimit, resp.ContentLength, hardCeiling)
-	}
-	if !opts.ConfirmLarge && resp.ContentLength > effectiveSpoolLimit {
-		return "", nil, &MediaSizeConfirmationError{DeclaredSize: resp.ContentLength, DefaultLimit: defaultLimit}
-	}
-
-	contentLen := resp.ContentLength
-	if contentLen <= 0 {
-		contentLen = ref.Size
-	}
-
 	decTmp, err := osCreateTemp0600(opts.TempDir, ".voq-media-dec-*")
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to create decrypted media temp file: %w", err)
@@ -802,19 +605,121 @@ func DownloadAndDecryptMediaV2ToFile(ctx context.Context, torMgr *tor.TorManager
 		}
 	}()
 
-	bodyReader := &boundedProgressReader{
-		reader:       resp.Body,
-		total:        contentLen,
-		limit:        effectiveSpoolLimit,
-		hardCeiling:  hardSpoolCeiling,
-		defaultLimit: defaultLimit,
-		confirmLarge: opts.ConfirmLarge,
-		onProgress:   onProgress,
+	stallTimeout := EffectiveStallTimeout(torMgr)
+	serverBase := extractBlossomServerBase(ref.DownloadURL)
+
+	attemptPrimaryStream := func() (bool, error) {
+		getCtx, getCancel := context.WithCancel(ctx)
+		defer getCancel()
+		wd := NewStallWatchdog(stallTimeout, getCancel, nil)
+		defer wd.Stop()
+
+		req, rErr := http.NewRequestWithContext(getCtx, http.MethodGet, ref.DownloadURL, nil)
+		if rErr != nil {
+			return false, rErr
+		}
+		req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
+
+		resp, doErr := httpClient.Do(req)
+		if doErr != nil {
+			if wd.Tripped() {
+				return true, fmt.Errorf("download failed: %w: %v", ErrTransferStalled, doErr)
+			}
+			return false, fmt.Errorf("download failed: %w", doErr)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("blob download returned status %d", resp.StatusCode)
+		}
+
+		if resp.ContentLength > hardSpoolCeiling {
+			return false, fmt.Errorf("%w: response length %d exceeds %d bytes", ErrMediaExceedsAbsoluteLimit, resp.ContentLength, hardCeiling)
+		}
+		if !opts.ConfirmLarge && resp.ContentLength > effectiveSpoolLimit {
+			return false, &MediaSizeConfirmationError{DeclaredSize: resp.ContentLength, DefaultLimit: defaultLimit}
+		}
+
+		contentLen := resp.ContentLength
+		if contentLen <= 0 {
+			contentLen = ref.Size
+		}
+
+		wd.SetCloser(resp.Body)
+		wd.Reset()
+
+		bodyReader := &boundedProgressReader{
+			reader:       wd.WrapReader(resp.Body),
+			total:        contentLen,
+			limit:        effectiveSpoolLimit,
+			hardCeiling:  hardSpoolCeiling,
+			defaultLimit: defaultLimit,
+			confirmLarge: opts.ConfirmLarge,
+			onProgress:   onProgress,
+		}
+
+		if _, decErr := DecryptStreamChunkedAEAD(bodyReader, decTmp, key, nonce, ref.ChunkSize, ref.Size, ref.OriginalX); decErr != nil {
+			if resp.ContentLength > 0 && bodyReader.read < resp.ContentLength && ctx.Err() == nil {
+				return true, fmt.Errorf("truncated response: %w (%d/%d bytes): %v", io.ErrUnexpectedEOF, bodyReader.read, resp.ContentLength, decErr)
+			}
+			return wd.Tripped(), decErr
+		}
+		return false, nil
 	}
 
-	if _, err := DecryptStreamChunkedAEAD(bodyReader, decTmp, key, nonce, ref.ChunkSize, ref.Size, ref.OriginalX); err != nil {
-		return "", nil, err
+	stalled, dlErr := attemptPrimaryStream()
+	if dlErr != nil {
+		if ctx.Err() != nil {
+			return "", nil, ctx.Err()
+		}
+		if shouldAttemptRangeFallback(dlErr, stalled) {
+			if serverBase != "" && ctx.Err() == nil {
+				RecordBlossomStall(serverBase, "download_stalled")
+			}
+			if canUseSub12KBRangeFallback(torMgr) && ctx.Err() == nil {
+				rngSpool, sErr := osCreateTemp0600(opts.TempDir, ".voq-media-rng-*")
+				if sErr != nil {
+					return "", nil, fmt.Errorf("failed to create range spool file: %w", sErr)
+				}
+				rngSpoolPath := rngSpool.Name()
+				defer func() {
+					_ = rngSpool.Close()
+					_ = os.Remove(rngSpoolPath)
+				}()
+
+				if _, rngErr := downloadBlobViaSub12KBRange(
+					ctx,
+					httpClient,
+					ref.DownloadURL,
+					rngSpool,
+					effectiveSpoolLimit,
+					hardSpoolCeiling,
+					defaultLimit,
+					opts.ConfirmLarge,
+					onProgress,
+				); rngErr != nil {
+					return "", nil, rngErr
+				}
+				if _, seekErr := rngSpool.Seek(0, io.SeekStart); seekErr != nil {
+					return "", nil, fmt.Errorf("failed to rewind range spool file: %w", seekErr)
+				}
+				if _, seekErr := decTmp.Seek(0, io.SeekStart); seekErr != nil {
+					return "", nil, fmt.Errorf("failed to rewind decrypted output file: %w", seekErr)
+				}
+				if truncErr := decTmp.Truncate(0); truncErr != nil {
+					return "", nil, fmt.Errorf("failed to reset decrypted output file: %w", truncErr)
+				}
+				if _, decErr := DecryptStreamChunkedAEAD(rngSpool, decTmp, key, nonce, ref.ChunkSize, ref.Size, ref.OriginalX); decErr != nil {
+					return "", nil, decErr
+				}
+			} else {
+				return "", nil, dlErr
+			}
+		} else {
+			return "", nil, dlErr
+		}
 	}
+
 	if err := decTmp.Close(); err != nil {
 		return "", nil, fmt.Errorf("failed to close decrypted media temp file: %w", err)
 	}
