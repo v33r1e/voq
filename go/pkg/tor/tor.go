@@ -78,9 +78,17 @@ type TorManager struct {
 	stopChan            chan struct{}
 	wakeChan            chan struct{}
 	loopDone            chan struct{}
+	dialCancelCh        chan struct{}
 	closeOnce           sync.Once
 	probeCount          atomic.Int64
 	trackedTransports   []*http.Transport
+}
+
+func (tm *TorManager) abortInFlightDialsLocked() {
+	if tm.dialCancelCh != nil {
+		close(tm.dialCancelCh)
+		tm.dialCancelCh = make(chan struct{})
+	}
 }
 
 func NewTorManager(preferTor bool) *TorManager {
@@ -91,6 +99,7 @@ func NewTorManager(preferTor bool) *TorManager {
 		stopChan:            make(chan struct{}),
 		wakeChan:            make(chan struct{}, 1),
 		loopDone:            make(chan struct{}),
+		dialCancelCh:        make(chan struct{}),
 	}
 	logger.Log("TOR", "Initializing Tor manager (preferTor=%v, Fail-Closed KillSwitch=ACTIVE)...", preferTor)
 	// Synchronous probe on startup: check if Tor daemon is running on the system
@@ -115,6 +124,9 @@ func (tm *TorManager) Close() {
 		return
 	}
 	tm.closeOnce.Do(func() {
+		tm.mu.Lock()
+		tm.abortInFlightDialsLocked()
+		tm.mu.Unlock()
 		if tm.stopChan != nil {
 			close(tm.stopChan)
 		}
@@ -411,6 +423,9 @@ func (tm *TorManager) SetEnabled(enabled bool, explicit bool) {
 		enabled = true
 	}
 	tm.IsEnabled = enabled
+	if !enabled {
+		tm.abortInFlightDialsLocked()
+	}
 	if explicit {
 		tm.UserExplicitChoice = &enabled
 	}
@@ -436,6 +451,9 @@ func (tm *TorManager) Toggle() bool {
 	}
 	newState := !tm.IsEnabled
 	tm.IsEnabled = newState
+	if !newState {
+		tm.abortInFlightDialsLocked()
+	}
 	tm.UserExplicitChoice = &newState
 	proxyAddr := tm.ProxyAddr
 	wakeCh := tm.wakeChan
@@ -510,6 +528,7 @@ func (tm *TorManager) DialContext(ctx context.Context, network, addr string) (ne
 	isTorRunning := tm.IsTorRunning
 	allowDirect := tm.AllowDirectFallback && !strict
 	proxyAddr := tm.ProxyAddr
+	dialCancelCh := tm.dialCancelCh
 	tm.mu.RUnlock()
 
 	if ctxAllow, hasOverride := allowDirectFallbackFromContext(ctx); hasOverride {
@@ -528,10 +547,11 @@ func (tm *TorManager) DialContext(ctx context.Context, network, addr string) (ne
 		return nil, errors.New("tor kill-switch active: daemon is not running and direct fallback is disabled to prevent IP leak")
 	}
 
-	// SOCKS5 Handshake over TCP
-	proxyConn, err := net.DialTimeout("tcp", proxyAddr, 3*time.Second)
+	// SOCKS5 Handshake over TCP (respecting ctx deadline & Tor toggle cancellation)
+	proxyDialer := net.Dialer{Timeout: 3 * time.Second}
+	proxyConn, err := proxyDialer.DialContext(ctx, "tcp", proxyAddr)
 	if err != nil {
-		if allowDirect && !strings.Contains(addr, ".onion") {
+		if allowDirect && !strings.Contains(addr, ".onion") && ctx.Err() == nil {
 			logger.Log("TOR_DIAL", "⚠️ Tor connection failed %s (%v) -> direct connection with %s", proxyAddr, err, addr)
 			return dialDirect()
 		}
@@ -546,23 +566,55 @@ func (tm *TorManager) DialContext(ctx context.Context, network, addr string) (ne
 	var port int
 	fmt.Sscanf(portStr, "%d", &port)
 
+	// Bound the entire SOCKS5 handshake to ctx.Deadline() (capped at 20s default) so an
+	// unbootstrapped or DisableNetwork=1 Tor daemon (e.g. idle Tor Browser on 127.0.0.1:9150)
+	// can never hang relay/HTTP goroutines indefinitely.
+	hsDeadline := time.Now().Add(20 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(hsDeadline) {
+		hsDeadline = d
+	}
+	_ = proxyConn.SetDeadline(hsDeadline)
+
+	hsDone := make(chan struct{})
+	watcherDone := make(chan struct{})
+	var abortedBySignal atomic.Bool
+	go func() {
+		defer close(watcherDone)
+		select {
+		case <-hsDone:
+		case <-ctx.Done():
+			abortedBySignal.Store(true)
+			_ = proxyConn.Close()
+		case <-dialCancelCh:
+			abortedBySignal.Store(true)
+			_ = proxyConn.Close()
+		}
+	}()
+	finishHandshake := func() {
+		close(hsDone)
+		<-watcherDone
+	}
+	canDirectFallback := func() bool {
+		return allowDirect && !strings.Contains(addr, ".onion") && ctx.Err() == nil && !abortedBySignal.Load()
+	}
+
 	// 1. SOCKS5 Auth negotiation (No authentication: 0x05, 0x01, 0x00)
 	if _, err := proxyConn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
+		finishHandshake()
 		proxyConn.Close()
-		if allowDirect && !strings.Contains(addr, ".onion") {
+		if canDirectFallback() {
 			logger.Log("TOR_DIAL", "⚠️ Tor auth failure -> direct connection with %s", addr)
-			var d net.Dialer
-			return d.DialContext(ctx, network, addr)
+			return dialDirect()
 		}
 		return nil, fmt.Errorf("tor kill-switch active: proxy write auth error: %w", err)
 	}
 	authResp := make([]byte, 2)
-	if _, err := proxyConn.Read(authResp); err != nil || authResp[0] != 0x05 || authResp[1] != 0x00 {
+	if _, err := io.ReadFull(proxyConn, authResp); err != nil || authResp[0] != 0x05 || authResp[1] != 0x00 {
+		finishHandshake()
 		proxyConn.Close()
-		if allowDirect && !strings.Contains(addr, ".onion") {
+		if canDirectFallback() {
 			logger.Log("TOR_DIAL", "⚠️ Invalid Tor auth response -> direct connection with %s", addr)
-			var d net.Dialer
-			return d.DialContext(ctx, network, addr)
+			return dialDirect()
 		}
 		return nil, errors.New("tor kill-switch active: tor socks5 authentication failed")
 	}
@@ -573,26 +625,64 @@ func (tm *TorManager) DialContext(ctx context.Context, network, addr string) (ne
 	req = append(req, byte(port>>8), byte(port&0xff))
 
 	if _, err := proxyConn.Write(req); err != nil {
+		finishHandshake()
 		proxyConn.Close()
-		if allowDirect && !strings.Contains(addr, ".onion") {
+		if canDirectFallback() {
 			logger.Log("TOR_DIAL", "⚠️ Tor SOCKS5 request error -> direct connection with %s", addr)
-			var d net.Dialer
-			return d.DialContext(ctx, network, addr)
+			return dialDirect()
 		}
 		return nil, fmt.Errorf("tor kill-switch active: proxy write connect error: %w", err)
 	}
 
-	// 3. SOCKS5 Response
-	resp := make([]byte, 10)
-	if _, err := proxyConn.Read(resp); err != nil || resp[1] != 0x00 {
+	// 3. SOCKS5 Response (RFC 1928: VER, REP, RSV, ATYP, BND.ADDR, BND.PORT)
+	hdr := make([]byte, 4)
+	if _, err := io.ReadFull(proxyConn, hdr); err != nil || hdr[0] != 0x05 || hdr[1] != 0x00 {
+		finishHandshake()
 		proxyConn.Close()
-		if allowDirect && !strings.Contains(addr, ".onion") {
-			logger.Log("TOR_DIAL", "⚠️ Tor SOCKS5 error code 0x%02x -> direct connection with %s", resp[1], addr)
-			var d net.Dialer
-			return d.DialContext(ctx, network, addr)
+		if canDirectFallback() {
+			logger.Log("TOR_DIAL", "⚠️ Tor SOCKS5 error (code=0x%02x err=%v) -> direct connection with %s", hdr[1], err, addr)
+			return dialDirect()
 		}
-		return nil, fmt.Errorf("tor kill-switch active: tor connection to %s failed with code 0x%02x", addr, resp[1])
+		if err != nil {
+			return nil, fmt.Errorf("tor kill-switch active: tor socks5 connect to %s failed: %w", addr, err)
+		}
+		return nil, fmt.Errorf("tor kill-switch active: tor connection to %s failed with code 0x%02x", addr, hdr[1])
 	}
+	var tailLen int
+	switch hdr[3] {
+	case 0x01: // IPv4
+		tailLen = 4 + 2
+	case 0x03: // Domain
+		lenBuf := make([]byte, 1)
+		if _, err := io.ReadFull(proxyConn, lenBuf); err != nil {
+			finishHandshake()
+			proxyConn.Close()
+			return nil, fmt.Errorf("tor kill-switch active: tor socks5 domain length read failed: %w", err)
+		}
+		tailLen = int(lenBuf[0]) + 2
+	case 0x04: // IPv6
+		tailLen = 16 + 2
+	default:
+		finishHandshake()
+		proxyConn.Close()
+		return nil, fmt.Errorf("tor kill-switch active: unsupported socks5 atyp 0x%02x", hdr[3])
+	}
+	tail := make([]byte, tailLen)
+	if _, err := io.ReadFull(proxyConn, tail); err != nil {
+		finishHandshake()
+		proxyConn.Close()
+		return nil, fmt.Errorf("tor kill-switch active: tor socks5 bind addr read failed: %w", err)
+	}
+
+	finishHandshake()
+	if abortedBySignal.Load() || ctx.Err() != nil {
+		proxyConn.Close()
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("tor kill-switch active: tor dial canceled: %w", ctx.Err())
+		}
+		return nil, errors.New("tor kill-switch active: tor dial aborted by mode switch")
+	}
+	_ = proxyConn.SetDeadline(time.Time{})
 
 	return proxyConn, nil
 }
@@ -699,9 +789,20 @@ func (tm *TorManager) GetUntrustedHTTPClient(timeout time.Duration) *http.Client
 	return tm.buildHTTPClient(timeout, true)
 }
 
+var (
+	// ResponseHeaderTimeoutDirect bounds waiting for HTTP response headers on direct connections.
+	ResponseHeaderTimeoutDirect = 15 * time.Second
+	// ResponseHeaderTimeoutTor bounds waiting for HTTP response headers over Tor SOCKS5 circuits.
+	ResponseHeaderTimeoutTor = 35 * time.Second
+)
+
 func (tm *TorManager) buildHTTPClient(timeout time.Duration, blockNonPublic bool) *http.Client {
 	if timeout < 0 {
 		timeout = 45 * time.Second
+	}
+	respHeaderTimeout := ResponseHeaderTimeoutDirect
+	if tm != nil && (tm.IsActive() || tm.IsStrictTorOnly()) {
+		respHeaderTimeout = ResponseHeaderTimeoutTor
 	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -721,6 +822,7 @@ func (tm *TorManager) buildHTTPClient(timeout time.Duration, blockNonPublic bool
 		MaxIdleConns:          10,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: respHeaderTimeout,
 		ExpectContinueTimeout: 2 * time.Second,
 	}
 	if tm != nil {

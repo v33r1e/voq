@@ -2,6 +2,9 @@ package media
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -32,21 +35,37 @@ type BlossomAvailabilityReport struct {
 }
 
 // CheckBlossomAvailability probes configured Blossom servers in parallel with a short bounded
-// timeout to determine whether Blossom is reachable, degraded, or blocked in the current network.
+// timeout using authenticated ephemeral BUD-11 preflight requests and local stall-cooldown
+// telemetry to determine whether Blossom is reachable, degraded, or blocked in the current network.
 func CheckBlossomAvailability(ctx context.Context, torMgr *tor.TorManager, servers []string) *BlossomAvailabilityReport {
 	if len(servers) == 0 {
-		servers = DefaultBlossomServers
+		servers = GetEffectiveBlossomServers()
 	}
 	probeTimeout := BlossomProbeTimeout
 	if probeTimeout <= 0 {
 		probeTimeout = 5 * time.Second
 	}
 
-	var httpClient *http.Client
+	var baseClient *http.Client
 	if torMgr != nil {
-		httpClient = torMgr.GetHTTPClient(0)
+		baseClient = torMgr.GetHTTPClient(0)
 	} else {
-		httpClient = (&tor.TorManager{}).GetHTTPClient(0)
+		baseClient = (&tor.TorManager{}).GetHTTPClient(0)
+	}
+	clientCopy := *baseClient
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	httpClient := &clientCopy
+
+	// Build a valid ephemeral BUD-11 Kind 24242 Authorization header for a synthetic 64 KiB binary blob.
+	probeSum := sha256.Sum256([]byte("voq-blossom-health-probe-v1"))
+	probeSHA := hex.EncodeToString(probeSum[:])
+	var authHeader string
+	if ephPriv, ephPub, err := GenerateEphemeralBlossomKey(); err == nil {
+		if ah, aErr := BuildBlossomAuthHeader(probeSHA, ephPriv, ephPub); aErr == nil {
+			authHeader = ah
+		}
 	}
 
 	results := make([]BlossomServerProbe, len(servers))
@@ -60,6 +79,18 @@ func CheckBlossomAvailability(ctx context.Context, torMgr *tor.TorManager, serve
 		go func(idx int, baseURL string) {
 			defer wg.Done()
 			start := time.Now()
+
+			// Factor in active transfer-stall / rejection cooldowns recorded by recent real transfers.
+			if penalized, reason := IsBlossomInCooldown(baseURL); penalized {
+				results[idx] = BlossomServerProbe{
+					URL:       baseURL,
+					Reachable: false,
+					LatencyMs: 0,
+					Error:     fmt.Sprintf("cooldown (%s)", reason),
+				}
+				return
+			}
+
 			pCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 			defer cancel()
 
@@ -74,6 +105,13 @@ func CheckBlossomAvailability(ctx context.Context, torMgr *tor.TorManager, serve
 				return
 			}
 			req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
+			req.Header.Set("X-SHA-256", probeSHA)
+			req.Header.Set("X-Content-Length", "65536")
+			req.Header.Set("X-Content-Type", "application/octet-stream")
+			if authHeader != "" {
+				req.Header.Set("Authorization", authHeader)
+			}
+
 			resp, err := httpClient.Do(req)
 			lat := time.Since(start).Milliseconds()
 			if err != nil {
@@ -86,12 +124,20 @@ func CheckBlossomAvailability(ctx context.Context, torMgr *tor.TorManager, serve
 				return
 			}
 			code := resp.StatusCode
+			reason := strings.TrimSpace(resp.Header.Get("X-Reason"))
 			resp.Body.Close()
-			// Any non-5xx HTTP response (200, 401 auth required, 404, 405, etc.) proves TCP+TLS+HTTP reachability.
-			reachable := code > 0 && code < 500
+
+			// With valid ephemeral BUD-11 auth + application/octet-stream attached, 401/402/403/413/415
+			// indicates this server rejects anonymous VOQ uploads; 2xx or 404/405 (BUD-06 not implemented)
+			// indicates the server is reachable and not rejecting ephemeral auth.
+			reachable := code > 0 && code < 500 && !isTerminalBlossomStatus(code)
 			errStr := ""
 			if !reachable {
-				errStr = http.StatusText(code)
+				if reason != "" {
+					errStr = fmt.Sprintf("%s (%s)", http.StatusText(code), reason)
+				} else {
+					errStr = http.StatusText(code)
+				}
 			}
 			results[idx] = BlossomServerProbe{
 				URL:       baseURL,
@@ -131,3 +177,4 @@ func CheckBlossomAvailability(ctx context.Context, torMgr *tor.TorManager, serve
 		Servers:        filtered,
 	}
 }
+

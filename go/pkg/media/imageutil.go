@@ -271,10 +271,23 @@ func ApplyExifOrientation(img image.Image, orientation int) image.Image {
 	}
 }
 
+// MaxSecretGroupThumbnailBytes bounds inline Secret Group image preview thumbnails
+// so encrypted Kind 42 file notices stay strictly under ~14 KiB (clearing 16 KiB DPI walls).
+const MaxSecretGroupThumbnailBytes = 5500
+
 // GenerateImageThumbnail generates a lightweight, correctly-oriented JPEG thumbnail base64 string.
 func GenerateImageThumbnail(fileData []byte, fileName string) string {
+	return GenerateImageThumbnailBounded(fileData, fileName, 32*1024)
+}
+
+// GenerateImageThumbnailBounded generates a lightweight, EXIF-oriented JPEG thumbnail base64 string
+// whose raw decoded bytes are guaranteed to be <= maxBytes.
+func GenerateImageThumbnailBounded(fileData []byte, fileName string, maxBytes int) string {
 	if len(fileData) == 0 {
 		return ""
+	}
+	if maxBytes <= 0 {
+		maxBytes = MaxSecretGroupThumbnailBytes
 	}
 	cls := ClassifyBytes(fileData, fileName)
 	if cls.Kind != KindImage || cls.Spoofed {
@@ -286,11 +299,8 @@ func GenerateImageThumbnail(fileData []byte, fileName string) string {
 
 	orientation := GetExifOrientation(fileData)
 
-	// If tiny image (<= 32KB) and already normal orientation, return base64 directly
-	if len(fileData) <= 32*1024 && orientation <= 1 {
-		return base64.StdEncoding.EncodeToString(fileData)
-	}
-
+	// Always decode and re-encode via jpeg.Encode so EXIF/GPS/XMP metadata is stripped
+	// and output is guaranteed to be valid JPEG for data:image/jpeg;base64, URIs.
 	img, _, err := image.Decode(bytes.NewReader(fileData))
 	if err != nil {
 		return ""
@@ -303,40 +313,46 @@ func GenerateImageThumbnail(fileData []byte, fileName string) string {
 		return ""
 	}
 
-	const maxDim = 240
-	var newW, newH int
-	if w > h {
-		newW = maxDim
-		newH = (h * maxDim) / w
-	} else {
-		newH = maxDim
-		newW = (w * maxDim) / h
-	}
-	if newW < 1 {
-		newW = 1
-	}
-	if newH < 1 {
-		newH = 1
+	scaleTo := func(maxDim int) image.Image {
+		var newW, newH int
+		if w <= maxDim && h <= maxDim {
+			newW, newH = w, h
+		} else if w > h {
+			newW = maxDim
+			newH = (h * maxDim) / w
+		} else {
+			newH = maxDim
+			newW = (w * maxDim) / h
+		}
+		if newW < 1 {
+			newW = 1
+		}
+		if newH < 1 {
+			newH = 1
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, newW, newH))
+		for y := 0; y < newH; y++ {
+			srcY := bounds.Min.Y + (y*h)/newH
+			for x := 0; x < newW; x++ {
+				srcX := bounds.Min.X + (x*w)/newW
+				dst.Set(x, y, img.At(srcX, srcY))
+			}
+		}
+		var finalImg image.Image = dst
+		if orientation > 1 && orientation <= 8 {
+			finalImg = ApplyExifOrientation(dst, orientation)
+		}
+		return finalImg
 	}
 
-	dst := image.NewRGBA(image.Rect(0, 0, newW, newH))
-	for y := 0; y < newH; y++ {
-		srcY := bounds.Min.Y + (y*h)/newH
-		for x := 0; x < newW; x++ {
-			srcX := bounds.Min.X + (x*w)/newW
-			dst.Set(x, y, img.At(srcX, srcY))
+	for _, maxDim := range []int{240, 180, 140, 110, 84, 64, 48} {
+		finalImg := scaleTo(maxDim)
+		for _, q := range []int{65, 50, 35, 25, 15, 10, 5} {
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, finalImg, &jpeg.Options{Quality: q}); err == nil && buf.Len() > 0 && buf.Len() <= maxBytes {
+				return base64.StdEncoding.EncodeToString(buf.Bytes())
+			}
 		}
 	}
-
-	// Apply EXIF orientation rotation to downscaled thumbnail
-	var finalImg image.Image = dst
-	if orientation > 1 && orientation <= 8 {
-		finalImg = ApplyExifOrientation(dst, orientation)
-	}
-
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, finalImg, &jpeg.Options{Quality: 65}); err != nil {
-		return ""
-	}
-	return base64.StdEncoding.EncodeToString(buf.Bytes())
+	return ""
 }

@@ -13,6 +13,7 @@ import (
 
 	"nostr_bbs/pkg/logger"
 	"nostr_bbs/pkg/models"
+	"nostr_bbs/pkg/tor"
 	"nostr_bbs/pkg/updater"
 )
 
@@ -256,10 +257,22 @@ func (e *Engine) DownloadAndInstallUpdate(destDir string, onProgress func(done, 
 
 	ctx := context.Background()
 	var httpClient *http.Client
-	if c != nil && c.TorMgr != nil {
-		httpClient = c.TorMgr.GetUntrustedHTTPClient(0)
+	var dlOpts updater.DownloadOptions
+	if c != nil {
+		dlOpts = c.BuildUpdateDownloadOptions(manifest, art)
+		if c.TorMgr != nil {
+			httpClient = c.TorMgr.GetUntrustedHTTPClient(0)
+		}
+	} else {
+		dlOpts.ExtraMirrorURLs = updater.GitHubReleaseArtifactFallbackURLs(models.EffectiveBuildChannel(), manifest.VersionName, art)
 	}
-	if err := updater.DownloadArtifactToFileWithClient(ctx, art, downloadDest, httpClient, chunkFetcher, progressWrapper); err != nil {
+	if httpClient == nil {
+		if e.GetPrivacyMode() == PrivacyModeSecret {
+			return "", errors.New("secret mode requires Tor for update downloads (fail-closed)")
+		}
+		httpClient = (&tor.TorManager{}).GetUntrustedHTTPClient(0)
+	}
+	if err := updater.DownloadArtifactToFileWithOptions(ctx, art, downloadDest, httpClient, dlOpts, chunkFetcher, progressWrapper); err != nil {
 		return "", fmt.Errorf("update download failed: %w", err)
 	}
 

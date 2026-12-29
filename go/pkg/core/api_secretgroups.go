@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,7 @@ import (
 
 	"nostr_bbs/pkg/client"
 	"nostr_bbs/pkg/crypto"
+	"nostr_bbs/pkg/media"
 	"nostr_bbs/pkg/secretgroups"
 	"nostr_bbs/pkg/voice"
 )
@@ -438,14 +440,27 @@ func (e *Engine) SecretGroupDownloadFile(groupID, streamID string) string {
 	dataDir := e.dataDir
 	e.mu.RUnlock()
 	if c == nil || c.SecretGroups == nil {
-		return `{"error":"Client not initialized"}`
+		return `{"ok":false,"error":"Client not initialized"}`
 	}
 	saveDir := filepath.Join(dataDir, "downloads")
 	path, err := c.SecretGroups.DownloadFile(groupID, streamID, saveDir)
 	if err != nil {
-		return fmt.Sprintf(`{"error":%q}`, err.Error())
+		res := map[string]interface{}{
+			"ok":    false,
+			"error": err.Error(),
+		}
+		if errors.Is(err, media.ErrBlossomBlocked) {
+			res["blossom_blocked"] = true
+		}
+		b, _ := json.Marshal(res)
+		return string(b)
 	}
-	return fmt.Sprintf(`{"status":"ok","path":%q}`, path)
+	b, _ := json.Marshal(map[string]interface{}{
+		"ok":     true,
+		"status": "ok",
+		"path":   path,
+	})
+	return string(b)
 }
 
 // SecretGroupJoinVoice connects the user to the secret group's voice room.

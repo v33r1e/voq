@@ -34,6 +34,8 @@ var DEFAULT_RELAYS = []string{
 	"wss://nostr.data.haus",
 	"wss://relay.satlantis.io",
 	"wss://nostr.oxtr.dev",
+	"wss://relay.notoshi.win",
+	"wss://relay.nostr.wirednet.jp",
 	"wss://relay.snort.social",
 }
 

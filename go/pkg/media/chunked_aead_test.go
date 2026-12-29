@@ -154,7 +154,7 @@ func TestChunkedAEAD_RejectsTamperingAndInvalidParams(t *testing.T) {
 	}
 
 	// 6. Out-of-range chunk sizes rejected before allocation
-	for _, badCS := range []int64{-1, 0, 16 * 1024, MinChunkSize - 1, MaxChunkSize + 1, 100 * 1024 * 1024} {
+	for _, badCS := range []int64{-1, 0, 4 * 1024, MinChunkSize - 1, MaxChunkSize + 1, 100 * 1024 * 1024} {
 		if _, err := DecryptStreamChunkedAEAD(bytes.NewReader(ct), io.Discard, res.Key, res.Nonce, badCS, origSize, res.OrigSHA256); err == nil {
 			t.Fatalf("expected out-of-range cs=%d to be rejected", badCS)
 		}
@@ -581,6 +581,7 @@ func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
 
 	for _, status := range terminalStatuses {
 		t.Run(fmt.Sprintf("preflight_reject_%d", status), func(t *testing.T) {
+			ResetBlossomHealthCache()
 			var putCount atomic.Int32
 			var headUploadCount atomic.Int32
 			rejectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -626,8 +627,12 @@ func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
 			if ref == nil || !strings.Contains(ref.DownloadURL, "/okblob") {
 				t.Fatalf("expected okSrv URL, got %+v", ref)
 			}
-			if headUploadCount.Load() != 1 {
-				t.Fatalf("expected 1 HEAD /upload on rejectSrv, got %d", headUploadCount.Load())
+			expectedHeads := int32(1)
+			if status == http.StatusUnsupportedMediaType {
+				expectedHeads = 2 // initial video/mp4 + single application/octet-stream retry
+			}
+			if headUploadCount.Load() != expectedHeads {
+				t.Fatalf("expected %d HEAD /upload on rejectSrv (status=%d), got %d", expectedHeads, status, headUploadCount.Load())
 			}
 			if putCount.Load() != 0 {
 				t.Fatalf("expected 0 PUTs on rejectSrv after preflight %d, got %d", status, putCount.Load())
@@ -638,7 +643,9 @@ func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
 		})
 
 		t.Run(fmt.Sprintf("put_reject_%d_no_duplicate_put", status), func(t *testing.T) {
-			var putCount atomic.Int32
+			ResetBlossomHealthCache()
+			var putUploadCount atomic.Int32
+			var putShaCount atomic.Int32
 			rejectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method {
 				case http.MethodHead:
@@ -649,7 +656,11 @@ func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
 					}
 					w.WriteHeader(http.StatusNotFound)
 				case http.MethodPut:
-					putCount.Add(1)
+					if strings.HasSuffix(r.URL.Path, "/upload") {
+						putUploadCount.Add(1)
+					} else {
+						putShaCount.Add(1)
+					}
 					_, _ = io.Copy(io.Discard, r.Body)
 					w.WriteHeader(status)
 				}
@@ -661,8 +672,15 @@ func TestUploadV2PreflightAndTerminalStatusShortCircuit(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected error on terminal PUT status %d", status)
 			}
-			if putCount.Load() != 1 {
-				t.Fatalf("expected exactly 1 PUT (no duplicate PUT /<sha256>) on status %d, got %d", status, putCount.Load())
+			if putShaCount.Load() != 0 {
+				t.Fatalf("expected 0 duplicate PUT /<sha256> on terminal status %d, got %d", status, putShaCount.Load())
+			}
+			expectedPuts := int32(1)
+			if status == http.StatusUnsupportedMediaType {
+				expectedPuts = 2 // video/mp4 + single application/octet-stream retry on PUT /upload
+			}
+			if putUploadCount.Load() != expectedPuts {
+				t.Fatalf("expected %d PUT /upload on status %d, got %d", expectedPuts, status, putUploadCount.Load())
 			}
 		})
 	}

@@ -147,7 +147,7 @@ func TestPendingOutbox_SQLiteResend(t *testing.T) {
 	c.outboxEventToMsgID = make(map[string]string)
 	c.outboxMu.Unlock()
 
-	// Query pending from SQLite
+	// Query pending from SQLite and verify signed Nostr event JSON was preserved intact
 	pendingList, err := c.Storage.GetPendingMessages()
 	if err != nil {
 		t.Fatalf("GetPendingMessages failed: %v", err)
@@ -155,9 +155,27 @@ func TestPendingOutbox_SQLiteResend(t *testing.T) {
 	if len(pendingList) == 0 {
 		t.Fatalf("Expected at least 1 pending message in SQLite")
 	}
+	var reloadedEv models.Event
+	if err := json.Unmarshal([]byte(pendingList[0].RawEventJSON), &reloadedEv); err != nil {
+		t.Fatalf("Failed to decode reloaded RawEventJSON: %v", err)
+	}
+	if reloadedEv.Kind != 42 || len(reloadedEv.PubKey) != 64 || len(reloadedEv.Sig) != 128 || reloadedEv.ID != ev.ID {
+		t.Fatalf("Corrupted pending event reloaded from SQLite: kind=%d pubkeyLen=%d sigLen=%d id=%s (want kind=42 pubkey=64 sig=128 id=%s)",
+			reloadedEv.Kind, len(reloadedEv.PubKey), len(reloadedEv.Sig), reloadedEv.ID, ev.ID)
+	}
 
-	// RetryPendingOutbox should load it from SQLite into outboxPendingEvents
+	// Simulate connected relay so RetryPendingOutbox actually reloads from SQLite and broadcasts
+	c.mu.Lock()
+	c.ConnectedRelays["wss://mock.outbox.relay"] = true
+	c.mu.Unlock()
 	c.RetryPendingOutbox()
+
+	c.outboxMu.RLock()
+	queuedEv := c.outboxPendingEvents[strings.ToLower(ev.ID)]
+	c.outboxMu.RUnlock()
+	if queuedEv == nil || queuedEv.Kind != 42 || len(queuedEv.PubKey) != 64 || len(queuedEv.Sig) != 128 {
+		t.Fatalf("Expected RetryPendingOutbox to load valid signed Kind=42 event, got: %+v", queuedEv)
+	}
 
 	// MarkMessageSent on it
 	c.MarkMessageSent(ev.ID)
@@ -167,6 +185,19 @@ func TestPendingOutbox_SQLiteResend(t *testing.T) {
 	for _, pm := range pendingListAfter {
 		if pm.ID == ev.ID {
 			t.Fatalf("Message %s should no longer be pending in SQLite", ev.ID)
+		}
+	}
+
+	// Verify PurgeInvalidOutboxEvent clears recentOutboundEvents too
+	badEv := c.CreateEvent(1, "invalid test", nil)
+	c.RegisterPendingEvent(badEv, badEv.ID)
+	c.recordRecentOutboundEvent(badEv)
+	c.PurgeInvalidOutboxEvent(badEv.ID, "invalid: bad signature")
+	if unacked := c.GetUnackedRecentOutboundEvents("wss://mock.outbox.relay"); len(unacked) > 0 {
+		for _, u := range unacked {
+			if strings.EqualFold(u.ID, badEv.ID) {
+				t.Fatalf("Expected PurgeInvalidOutboxEvent to remove %s from recentOutboundEvents", badEv.ID)
+			}
 		}
 	}
 }

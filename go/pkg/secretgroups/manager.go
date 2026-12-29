@@ -1,6 +1,7 @@
 package secretgroups
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -88,6 +89,8 @@ type Manager struct {
 	peerPQKeyFn            func(pubkey string) []byte
 	peerPQ2KeyFn           func(pubkey string) (string, []byte)
 	isTorActiveFn          func() bool
+	uploadMediaFn          func(ctx context.Context, sessionID, filePath, fileName string, fileSize int64, onProgress func(uploaded, total int64)) (string, error)
+	downloadMediaFn        func(ctx context.Context, mediaURL, senderPK string) (savedPath string, verifiedOriginalSHA string, err error)
 
 	roomRoutes   map[string]*VoiceRoomRoutePayload
 
@@ -95,6 +98,18 @@ type Manager struct {
 	streamMu     sync.Mutex
 	streamChunks map[string]map[int][]byte
 	streamMetas  map[string]*FileAttachmentNotice
+}
+
+// SetMediaTransport configures the unified streaming E2E media upload/download callbacks
+// (Blossom with Stall Watchdog, Multi-Block v=3, Sub-12KB Range fallback, and Kind 30101 fallback).
+func (m *Manager) SetMediaTransport(
+	uploadFn func(ctx context.Context, sessionID, filePath, fileName string, fileSize int64, onProgress func(uploaded, total int64)) (string, error),
+	downloadFn func(ctx context.Context, mediaURL, senderPK string) (savedPath string, verifiedOriginalSHA string, err error),
+) {
+	m.mu.Lock()
+	m.uploadMediaFn = uploadFn
+	m.downloadMediaFn = downloadFn
+	m.mu.Unlock()
 }
 
 // SetPeerPQKeyGetter configures a callback to retrieve peer ML-KEM-768 post-quantum public keys.
@@ -2783,16 +2798,87 @@ func (m *Manager) SendMessageWithReply(groupID, text string, replyTo *ReplyQuote
 	return msg, nil
 }
 
-// SendFile streams a file as encrypted 16KB chunks to a blind stream topic,
-// then publishes a file notice in the group chat.
-func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total int64)) (*GroupMessage, error) {
-	fileData, err := os.ReadFile(filePath)
+// streamFileSHA256 computes the hex SHA-256 digest and byte size of filePath via streaming I/O
+// without loading the whole file into memory.
+func streamFileSHA256(filePath string) (string, int64, error) {
+	f, err := os.Open(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read file: %w", err)
+		return "", 0, err
 	}
+	defer f.Close()
 
-	fileSize := int64(len(fileData))
-	if fileSize == 0 {
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// streamCopyFile copies srcPath to dstPath via streaming I/O with bounded memory,
+// using os.SameFile + atomic temp-rename to prevent self-truncation on symlinks or
+// case-insensitive filesystems, and preserves OS quarantine attributes on dstPath.
+func streamCopyFile(srcPath, dstPath string, perm os.FileMode) error {
+	srcInfo, err := os.Stat(srcPath)
+	if err != nil {
+		return err
+	}
+	if dstInfo, statErr := os.Stat(dstPath); statErr == nil && os.SameFile(srcInfo, dstInfo) {
+		_ = media.ApplyOSQuarantine(dstPath)
+		return nil
+	}
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	dstDir := filepath.Dir(dstPath)
+	tmpFile, err := os.CreateTemp(dstDir, ".voq-sg-copy-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := io.Copy(tmpFile, in); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Chmod(perm); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return err
+	}
+	cleanupTmp = false
+	_ = media.ApplyOSQuarantine(dstPath)
+	return nil
+}
+
+// SendFile uploads a file through the unified E2E streaming media pipeline (Blossom with
+// Stall Watchdog, Multi-Block v=3, and Kind 30101 relay fallback) when configured, then publishes
+// an encrypted, Schnorr-signed Kind 42 file notice carrying MediaURL and a <= 5.5 KiB preview thumbnail.
+// When no unified media transport is configured (legacy standalone tests), falls back to legacy stream chunks.
+func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total int64)) (*GroupMessage, error) {
+	fi, err := os.Stat(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot stat file: %w", err)
+	}
+	if fi.IsDir() {
+		return nil, errors.New("cannot send directory")
+	}
+	fileSize := fi.Size()
+	if fileSize <= 0 {
 		return nil, errors.New("cannot send empty file")
 	}
 
@@ -2803,71 +2889,103 @@ func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total
 		return nil, errors.New("group not found")
 	}
 	secBytes, _ := hex.DecodeString(g.MasterSecretHex)
+	uploadFn := m.uploadMediaFn
 	m.mu.RUnlock()
 
-	// 1. Generate stream key and ID
-	streamKeyBytes := make([]byte, 32)
+	// 1. Streaming SHA-256 digest without buffering whole file into RAM.
+	shaHex, hashedSize, err := streamFileSHA256(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot hash file: %w", err)
+	}
+	if hashedSize > 0 {
+		fileSize = hashedSize
+	}
+
 	randID := make([]byte, 16)
-	_, _ = rand.Read(streamKeyBytes)
 	_, _ = rand.Read(randID)
-
 	streamID := hex.EncodeToString(randID)
-	streamKeyHex := hex.EncodeToString(streamKeyBytes)
-
-	// Compute file SHA256
-	h := sha256.Sum256(fileData)
-	shaHex := hex.EncodeToString(h[:])
 	fileName := filepath.Base(filePath)
 
-	streamTopic := ComputeStreamTopic(secBytes, streamID)
-	epochTopic := ComputeCurrentEpochTopic(secBytes)
-	thumbB64 := generateImageThumbnail(fileData, fileName)
+	// Generate bounded <= 5.5 KiB thumbnail preview only for reasonable image files.
+	thumbB64 := generateImageThumbnailFromFile(filePath, fileName, fileSize)
 
-	// 2. Slice into 16KB chunks and stream
-	const chunkSize = 16 * 1024
-	totalChunks := (len(fileData) + chunkSize - 1) / chunkSize
+	var streamKeyHex string
+	var mediaURL string
 
-	m.streamMu.Lock()
-	if _, ok := m.streamChunks[streamID]; !ok {
-		m.streamChunks[streamID] = make(map[int][]byte)
-	}
-	m.streamMu.Unlock()
-
-	for i := 0; i < totalChunks; i++ {
-		start := i * chunkSize
-		end := start + chunkSize
-		if end > len(fileData) {
-			end = len(fileData)
+	if uploadFn != nil {
+		// Unified streaming E2E media pipeline (Blossom / Multi-Block v=3 / Kind 30101 fallback).
+		upTimeout := media.CalculateUploadTimeout(fileSize) * 3
+		if upTimeout < 2*time.Minute {
+			upTimeout = 2 * time.Minute
 		}
-		chunk := fileData[start:end]
-
-		encChunk, err := EncryptGroupPayload(streamKeyBytes, chunk)
-		if err != nil {
-			return nil, err
+		ctx, cancel := context.WithTimeout(context.Background(), upTimeout)
+		uploadedURL, upErr := uploadFn(ctx, "sg_"+streamID, filePath, fileName, fileSize, onProgress)
+		cancel()
+		if upErr != nil {
+			return nil, fmt.Errorf("media upload failed: %w", upErr)
 		}
+		if strings.TrimSpace(uploadedURL) == "" {
+			return nil, errors.New("media upload returned empty URL")
+		}
+		mediaURL = strings.TrimSpace(uploadedURL)
+	} else {
+		// Legacy standalone path (only when no unified media transport is injected).
+		fileData, readErr := os.ReadFile(filePath)
+		if readErr != nil {
+			return nil, fmt.Errorf("cannot read file: %w", readErr)
+		}
+		streamKeyBytes := make([]byte, 32)
+		_, _ = rand.Read(streamKeyBytes)
+		streamKeyHex = hex.EncodeToString(streamKeyBytes)
+
+		streamTopic := ComputeStreamTopic(secBytes, streamID)
+		epochTopic := ComputeCurrentEpochTopic(secBytes)
+
+		const chunkSize = 16 * 1024
+		totalChunks := (len(fileData) + chunkSize - 1) / chunkSize
 
 		m.streamMu.Lock()
-		m.streamChunks[streamID][i] = encChunk
+		if _, ok := m.streamChunks[streamID]; !ok {
+			m.streamChunks[streamID] = make(map[int][]byte)
+		}
 		m.streamMu.Unlock()
 
-		b64Data := base64.StdEncoding.EncodeToString(encChunk)
-		tags := [][]string{
-			{"t", epochTopic},
-			{"t", streamTopic},
-			{"stream_id", streamID},
-			{"idx", strconv.Itoa(i)},
-			{"total", strconv.Itoa(totalChunks)},
-		}
+		for i := 0; i < totalChunks; i++ {
+			start := i * chunkSize
+			end := start + chunkSize
+			if end > len(fileData) {
+				end = len(fileData)
+			}
+			chunk := fileData[start:end]
 
-		ev, err := createSignedEphemeralEvent(KindSecretGroupMessage, tags, b64Data)
-		if err == nil && m.publishEventFn != nil {
-			_ = m.publishEventFn(ev)
-		}
+			encChunk, err := EncryptGroupPayload(streamKeyBytes, chunk)
+			if err != nil {
+				return nil, err
+			}
 
-		if onProgress != nil {
-			onProgress(int64(end), fileSize)
+			m.streamMu.Lock()
+			m.streamChunks[streamID][i] = encChunk
+			m.streamMu.Unlock()
+
+			b64Data := base64.StdEncoding.EncodeToString(encChunk)
+			tags := [][]string{
+				{"t", epochTopic},
+				{"t", streamTopic},
+				{"stream_id", streamID},
+				{"idx", strconv.Itoa(i)},
+				{"total", strconv.Itoa(totalChunks)},
+			}
+
+			ev, err := createSignedEphemeralEvent(KindSecretGroupMessage, tags, b64Data)
+			if err == nil && m.publishEventFn != nil {
+				_ = m.publishEventFn(ev)
+			}
+
+			if onProgress != nil {
+				onProgress(int64(end), fileSize)
+			}
+			time.Sleep(10 * time.Millisecond) // smooth flow to avoid flooding
 		}
-		time.Sleep(10 * time.Millisecond) // smooth flow to avoid flooding
 	}
 
 	// 3. Announce file notice in group chat
@@ -2879,6 +2997,7 @@ func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total
 		StreamKeyHex: streamKeyHex,
 		LocalPath:    filePath,
 		ThumbB64:     thumbB64,
+		MediaURL:     mediaURL,
 	}
 
 	// Network envelope sent to peers: omit LocalPath so sender's local path is not leaked
@@ -2889,7 +3008,13 @@ func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total
 		SHA256:       shaHex,
 		StreamKeyHex: streamKeyHex,
 		ThumbB64:     thumbB64,
+		MediaURL:     mediaURL,
 	}
+
+	fileNoticeCopy := *fileNotice
+	m.streamMu.Lock()
+	m.streamMetas[streamID] = &fileNoticeCopy
+	m.streamMu.Unlock()
 
 	nowTime := m.nowTime()
 	now := nowTime.Unix()
@@ -2943,15 +3068,15 @@ func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total
 	m.mu.Lock()
 	m.seenMsgIDs[ev.ID] = true
 	alreadyPresent := false
-	for _, existing := range g.Messages {
+	for _, existing := range g2.Messages {
 		if existing.ID == msg.ID {
 			alreadyPresent = true
 			break
 		}
 	}
 	if !alreadyPresent {
-		g.Messages = append(g.Messages, msg)
-		g.LastMessageTS = msg.Timestamp
+		g2.Messages = append(g2.Messages, msg)
+		g2.LastMessageTS = msg.Timestamp
 	}
 	m.mu.Unlock()
 
@@ -2963,24 +3088,185 @@ func (m *Manager) SendFile(groupID, filePath string, onProgress func(sent, total
 	return msg, nil
 }
 
-// DownloadFile saves a completed file stream to the target directory.
+// DownloadFile downloads a unified MediaURL attachment (or reassembles a legacy stream-chunk file)
+// and saves it to saveDir after SHA-256 verification.
 func (m *Manager) DownloadFile(groupID, streamID, saveDir string) (string, error) {
+	var (
+		metaCopy     FileAttachmentNotice
+		hasMeta      bool
+		senderPK     string
+		matchedMsgID string
+	)
+
+	// 1. Resolve attachment metadata and authenticated senderPK together from the target group's
+	//    messages FIRST so an untrusted member in another group (or reusing a StreamID in global
+	//    streamMetas) cannot hijack a trusted contact's attachment or elevate trust tier.
+	m.mu.RLock()
+	downloadFn := m.downloadMediaFn
+	if g, ok := m.groups[groupID]; ok && g != nil {
+		for _, msg := range g.Messages {
+			if msg != nil && msg.Attachment != nil && msg.Attachment.StreamID == streamID {
+				metaCopy = *msg.Attachment
+				hasMeta = true
+				senderPK = msg.SenderPK
+				matchedMsgID = msg.ID
+				break
+			}
+		}
+	}
+	m.mu.RUnlock()
+
 	m.streamMu.Lock()
-	chunks, ok := m.streamChunks[streamID]
-	meta, hasMeta := m.streamMetas[streamID]
+	chunks, hasChunks := m.streamChunks[streamID]
+	if !hasMeta {
+		if sm, ok := m.streamMetas[streamID]; ok && sm != nil {
+			metaCopy = *sm
+			hasMeta = true
+		}
+	}
 	m.streamMu.Unlock()
 
-	if !ok || !hasMeta || meta == nil {
+	if !hasMeta {
 		return "", errors.New("stream data not ready or incomplete")
 	}
 
-	keyBytes, err := hex.DecodeString(meta.StreamKeyHex)
+	absSaveDir, err := filepath.Abs(saveDir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(absSaveDir, 0755); err != nil {
+		return "", err
+	}
+
+	safeName := media.SanitizeFilename(metaCopy.FileName)
+	if strings.TrimSpace(metaCopy.FileName) == "" || safeName == "attachment" {
+		safeStream := media.SanitizeFilename(streamID)
+		if safeStream == "" || safeStream == "attachment" {
+			safeStream = "download"
+		}
+		safeName = "file_" + safeStream
+	}
+	outPath := filepath.Join(absSaveDir, safeName)
+	absOut, err := filepath.Abs(outPath)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(absSaveDir, absOut)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", errors.New("unsafe output path")
+	}
+	outPath = absOut
+
+	// Unified streaming E2E media path (Blossom / Multi-Block v=3 / Sub-12KB Range / Kind 30101).
+	if strings.TrimSpace(metaCopy.MediaURL) != "" {
+		if downloadFn == nil {
+			return "", errors.New("media download transport not configured")
+		}
+		mediaURL := strings.TrimSpace(metaCopy.MediaURL)
+		if !media.IsNostrMediaURL(mediaURL) && !media.IsBlossomMediaURL(mediaURL) {
+			return "", errors.New("unencrypted or unsupported media URL rejected")
+		}
+
+		// If URL fragment embeds original SHA-256 (`x`), verify it matches the signed FileAttachmentNotice.SHA256.
+		if metaCopy.SHA256 != "" {
+			var urlOrigSHA string
+			if media.IsNostrMediaURL(mediaURL) {
+				if rRef, pErr := media.ParseNostrMediaURL(mediaURL); pErr == nil && rRef != nil {
+					urlOrigSHA = rRef.OriginalX
+				}
+			} else if mRef, pErr := media.ParseMediaURLWithFragment(mediaURL); pErr == nil && mRef != nil {
+				urlOrigSHA = mRef.OriginalX
+			}
+			if urlOrigSHA != "" && !strings.EqualFold(urlOrigSHA, metaCopy.SHA256) {
+				return "", errors.New("file checksum mismatch between signed notice and media URL")
+			}
+		}
+
+		dlTimeout := media.CalculateUploadTimeout(metaCopy.FileSize)
+		if dlTimeout < 2*time.Minute {
+			dlTimeout = 2 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), dlTimeout)
+		dlPath, verifiedOrigSHA, err := downloadFn(ctx, mediaURL, senderPK)
+		cancel()
+		if err != nil {
+			return "", err
+		}
+
+		if metaCopy.SHA256 != "" {
+			if verifiedOrigSHA != "" {
+				if !strings.EqualFold(verifiedOrigSHA, metaCopy.SHA256) {
+					return "", errors.New("file checksum mismatch, download corrupted")
+				}
+			} else {
+				actualSHA, _, hashErr := streamFileSHA256(dlPath)
+				if hashErr != nil {
+					return "", fmt.Errorf("failed to verify downloaded file checksum: %w", hashErr)
+				}
+				if !strings.EqualFold(actualSHA, metaCopy.SHA256) {
+					return "", errors.New("file checksum mismatch, download corrupted")
+				}
+			}
+		}
+
+		// Enforce CDR/extension alignment: prevent a malicious notice from pairing a benign
+		// MediaURL#name=notes.txt (which passed CDR) with a dangerous FileAttachmentNotice.FileName
+		// (e.g. update.command, macro.docm, payload.html, spoofed image extension).
+		if fHead, openErr := os.Open(dlPath); openErr == nil {
+			headBuf := make([]byte, 8192)
+			nHead, _ := io.ReadFull(fHead, headBuf)
+			_ = fHead.Close()
+			cls := media.ClassifyBytes(headBuf[:nHead], safeName)
+			dlExt := strings.ToLower(filepath.Ext(dlPath))
+			outExt := strings.ToLower(filepath.Ext(safeName))
+			if cls.ExtensionRisk || cls.IsExecutable || cls.IsActiveWeb || cls.Spoofed ||
+				(cls.Kind == media.KindOfficeZIP && dlExt != outExt) {
+				if dlExt == "" || dlExt != outExt {
+					return "", fmt.Errorf("attachment filename %q rejected by content security policy", safeName)
+				}
+			}
+		}
+
+		if err := streamCopyFile(dlPath, outPath, 0644); err != nil {
+			return "", err
+		}
+
+		m.mu.Lock()
+		if g, ok := m.groups[groupID]; ok {
+			for _, msg := range g.Messages {
+				if msg != nil && msg.Attachment != nil && msg.Attachment.StreamID == streamID &&
+					(matchedMsgID == "" || msg.ID == matchedMsgID) {
+					msg.Attachment.FileName = safeName
+					msg.Attachment.LocalPath = outPath
+				}
+			}
+		}
+		m.mu.Unlock()
+		m.streamMu.Lock()
+		if sm, ok := m.streamMetas[streamID]; ok && sm != nil && sm.MediaURL == metaCopy.MediaURL {
+			sm.FileName = safeName
+			sm.LocalPath = outPath
+		}
+		m.streamMu.Unlock()
+		_ = m.Save()
+		return outPath, nil
+	}
+
+	// Legacy streamChunks reassembly path for older Secret Group file notices without MediaURL.
+	if !hasChunks {
+		return "", errors.New("stream data not ready or incomplete")
+	}
+
+	keyBytes, err := hex.DecodeString(metaCopy.StreamKeyHex)
 	if err != nil {
 		return "", errors.New("invalid stream key")
 	}
 
 	const chunkSize = 16 * 1024
-	totalChunks := int((meta.FileSize + chunkSize - 1) / chunkSize)
+	if metaCopy.FileSize <= 0 {
+		return "", errors.New("invalid stream file size")
+	}
+	totalChunks := int((metaCopy.FileSize + chunkSize - 1) / chunkSize)
 	if len(chunks) < totalChunks {
 		return "", fmt.Errorf("download in progress (%d of %d chunks)", len(chunks), totalChunks)
 	}
@@ -3001,34 +3287,32 @@ func (m *Manager) DownloadFile(groupID, streamID, saveDir string) (string, error
 	// Verify SHA256
 	h := sha256.Sum256(assembled)
 	actualSHA := hex.EncodeToString(h[:])
-	if !strings.EqualFold(actualSHA, meta.SHA256) {
+	if !strings.EqualFold(actualSHA, metaCopy.SHA256) {
 		return "", errors.New("file checksum mismatch, download corrupted")
 	}
 
-	if err := os.MkdirAll(saveDir, 0755); err != nil {
-		return "", err
-	}
-	rawName := strings.ReplaceAll(meta.FileName, "\\", "/")
-	safeName := filepath.Base(filepath.Clean(rawName))
-	if safeName == "." || safeName == "/" || safeName == "" {
-		safeName = fmt.Sprintf("file_%s", streamID)
-	}
-	meta.FileName = safeName
-	outPath := filepath.Join(saveDir, safeName)
 	if err := os.WriteFile(outPath, assembled, 0644); err != nil {
 		return "", err
 	}
+	_ = media.ApplyOSQuarantine(outPath)
 
-	meta.LocalPath = outPath
 	m.mu.Lock()
 	if g, ok := m.groups[groupID]; ok {
 		for _, msg := range g.Messages {
-			if msg.Attachment != nil && msg.Attachment.StreamID == streamID {
+			if msg != nil && msg.Attachment != nil && msg.Attachment.StreamID == streamID &&
+				(matchedMsgID == "" || msg.ID == matchedMsgID) {
+				msg.Attachment.FileName = safeName
 				msg.Attachment.LocalPath = outPath
 			}
 		}
 	}
 	m.mu.Unlock()
+	m.streamMu.Lock()
+	if sm, ok := m.streamMetas[streamID]; ok && sm != nil && sm.SHA256 == metaCopy.SHA256 {
+		sm.FileName = safeName
+		sm.LocalPath = outPath
+	}
+	m.streamMu.Unlock()
 	_ = m.Save()
 	return outPath, nil
 }
@@ -4038,22 +4322,21 @@ func (m *Manager) HandleIncomingEvent(ev *models.Event) bool {
 						msg.Text = "🔥 Photo burned"
 					}
 
-					if env.File != nil {
-						m.streamMu.Lock()
-						m.streamMetas[env.File.StreamID] = env.File
-						m.streamMu.Unlock()
-					}
-
 					m.mu.Lock()
 					m.seenMsgIDs[ev.ID] = true
 					if env.ReplyTo != nil {
 						msg.ReplyTo = VerifyReplyQuoteAgainstLocal(env.ReplyTo, targetGroup.Messages)
 					}
 					alreadyPresent := false
+					hasStreamConflict := false
 					for _, existing := range targetGroup.Messages {
 						if existing.ID == msg.ID {
 							alreadyPresent = true
-							break
+						}
+						if env.File != nil && env.File.StreamID != "" &&
+							existing.Attachment != nil && existing.Attachment.StreamID == env.File.StreamID &&
+							!strings.EqualFold(existing.SenderPK, msg.SenderPK) {
+							hasStreamConflict = true
 						}
 					}
 					if !alreadyPresent {
@@ -4069,6 +4352,15 @@ func (m *Manager) HandleIncomingEvent(ev *models.Event) bool {
 						}
 					}
 					m.mu.Unlock()
+
+					if env.File != nil && env.File.StreamID != "" && !hasStreamConflict {
+						fileCopy := *env.File
+						m.streamMu.Lock()
+						if _, exists := m.streamMetas[env.File.StreamID]; !exists {
+							m.streamMetas[env.File.StreamID] = &fileCopy
+						}
+						m.streamMu.Unlock()
+					}
 
 					if !alreadyPresent {
 						m.notifyMessage(msg)
@@ -4220,7 +4512,41 @@ func min(a, b int) int {
 }
 
 // generateImageThumbnail generates a lightweight JPEG thumbnail base64 string for images,
-// properly oriented according to EXIF metadata.
+// properly oriented according to EXIF metadata and strictly bounded to <= 5.5 KiB so encrypted
+// Kind 42 file notices stay well below ~16 KiB per-connection DPI cutoffs.
 func generateImageThumbnail(fileData []byte, fileName string) string {
-	return media.GenerateImageThumbnail(fileData, fileName)
+	return media.GenerateImageThumbnailBounded(fileData, fileName, media.MaxSecretGroupThumbnailBytes)
+}
+
+// generateImageThumbnailFromFile generates a bounded <= 5.5 KiB thumbnail preview only for
+// reasonable raster image files (<= 32 MiB) so large videos/archives are never buffered into RAM.
+func generateImageThumbnailFromFile(filePath, fileName string, fileSize int64) string {
+	if fileSize <= 0 || fileSize > media.MediaV2ThresholdBytes {
+		return ""
+	}
+	ext := strings.ToLower(filepath.Ext(fileName))
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".tif":
+	default:
+		// Peek first 512 bytes to detect image magic even if extension is absent
+		f, err := os.Open(filePath)
+		if err != nil {
+			return ""
+		}
+		var sniff [512]byte
+		n, _ := f.Read(sniff[:])
+		_ = f.Close()
+		if n <= 0 {
+			return ""
+		}
+		cls := media.ClassifyBytes(sniff[:n], fileName)
+		if cls.Kind != media.KindImage {
+			return ""
+		}
+	}
+	raw, err := os.ReadFile(filePath)
+	if err != nil || len(raw) == 0 {
+		return ""
+	}
+	return generateImageThumbnail(raw, fileName)
 }

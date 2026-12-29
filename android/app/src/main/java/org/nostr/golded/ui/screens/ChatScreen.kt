@@ -1626,9 +1626,16 @@ fun ChatBubbleItem(
                         org.nostr.golded.util.ImageUtils.isImageAttachment(msg.attachmentName, resolvedPath)
                 val isVideo = org.nostr.golded.util.ImageUtils.isVideoAttachment(msg.attachmentName, msg.imageUrl) ||
                         org.nostr.golded.util.ImageUtils.isVideoAttachment(msg.attachmentName, resolvedPath)
+                val isEncryptedMediaUrl = !msg.imageUrl.isNullOrBlank() && (
+                    msg.imageUrl.startsWith("nostr-media://", ignoreCase = true) ||
+                    msg.imageUrl.substringAfter('#', "").let { frag ->
+                        frag.contains("key=") || frag.contains("k2=") || frag.contains("k3=") ||
+                        frag.contains("v=2") || frag.contains("v=3")
+                    }
+                )
                 val imageSource = when {
-                    !msg.imageUrl.isNullOrBlank() -> msg.imageUrl
                     localImageExists -> resolvedPath
+                    !msg.imageUrl.isNullOrBlank() && !isEncryptedMediaUrl -> msg.imageUrl
                     else -> null
                 }
 

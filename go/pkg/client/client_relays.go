@@ -40,10 +40,14 @@ func (c *NostrClient) resubscribeRelaysLocked() {
 
 // ResubscribeRelays cleanly updates Nostr subscriptions on all active relay connections
 func (c *NostrClient) ResubscribeRelays() {
-	if c == nil || !c.Running {
+	if c == nil {
 		return
 	}
 	c.mu.RLock()
+	if !c.Running {
+		c.mu.RUnlock()
+		return
+	}
 	channelID := c.ChannelID
 	pubKey := c.PubKeyBytes
 	conns := make([]*RelayConnection, 0, len(c.RelayConns))
@@ -693,7 +697,10 @@ func isCoreBBSRelay(relayURL string) bool {
 		strings.Contains(norm, "primal.net") ||
 		strings.Contains(norm, "relay.nostr.net") ||
 		strings.Contains(norm, "nostr.data.haus") ||
-		strings.Contains(norm, "oxtr.dev")
+		strings.Contains(norm, "relay.satlantis.io") ||
+		strings.Contains(norm, "oxtr.dev") ||
+		strings.Contains(norm, "relay.notoshi.win") ||
+		strings.Contains(norm, "relay.nostr.wirednet.jp")
 }
 
 // isVoiceOrRestrictedRelay returns true for relays that are either ephemeral in-memory voice relays
@@ -734,8 +741,9 @@ func (c *NostrClient) SelectReadRelays(maxRelays int) []string {
 			rc.mu.Lock()
 			lat := rc.LatencyMs
 			rejects := rc.RecentRejects
+			bulkThrottled := !rc.bulkThrottledUntil.IsZero() && time.Now().Before(rc.bulkThrottledUntil)
 			rc.mu.Unlock()
-			tier, effRTT, measured := scoreReadRelay(url, lat, rejects)
+			tier, effRTT, measured := scoreReadRelayWithThrottle(url, lat, rejects, bulkThrottled)
 			cands = append(cands, cand{url: url, rtt: effRTT, measured: measured, tier: tier})
 		}
 	}
@@ -878,6 +886,12 @@ const readRelayHysteresisMs = 100
 
 // scoreReadRelay computes (tier, effRTT, measured) uniformly for read relay selection and rebalancing.
 func scoreReadRelay(url string, lat, rejects int) (tier, effRTT int, measured bool) {
+	return scoreReadRelayWithThrottle(url, lat, rejects, false)
+}
+
+// scoreReadRelayWithThrottle computes (tier, effRTT, measured), demoting ~16 KiB bulk-throttled
+// relays below all clean persistent relays so the Read Pool avoids endless DPI stall loops.
+func scoreReadRelayWithThrottle(url string, lat, rejects int, bulkThrottled bool) (tier, effRTT int, measured bool) {
 	measured = lat > 0
 	if lat <= 0 {
 		lat = 150
@@ -893,6 +907,10 @@ func scoreReadRelay(url string, lat, rejects int) (tier, effRTT int, measured bo
 		tier = 2
 	} else if rejects == 1 && tier < 2 {
 		tier++
+	}
+	if bulkThrottled {
+		tier = 3
+		effRTT += 1000
 	}
 	return tier, effRTT, measured
 }
@@ -933,6 +951,7 @@ func (c *NostrClient) RebalanceReadRelaysIfNeeded() bool {
 		rc.mu.Lock()
 		lat := rc.LatencyMs
 		rejects := rc.RecentRejects
+		bulkThrottled := !rc.bulkThrottledUntil.IsZero() && time.Now().Before(rc.bulkThrottledUntil)
 		hasNonVoice := false
 		for sID := range rc.activeSubs {
 			if strings.HasPrefix(sID, "gecho_") || strings.HasPrefix(sID, "gdm_") || strings.HasPrefix(sID, "sg_") {
@@ -942,7 +961,7 @@ func (c *NostrClient) RebalanceReadRelaysIfNeeded() bool {
 		}
 		rc.mu.Unlock()
 
-		tier, effRTT, _ := scoreReadRelay(url, lat, rejects)
+		tier, effRTT, _ := scoreReadRelayWithThrottle(url, lat, rejects, bulkThrottled)
 		norm := normalizeRelayURL(url)
 		sc := relayScore{
 			url:     url,
@@ -1826,6 +1845,15 @@ func (c *NostrClient) StartRelays() {
 			}
 		}
 	}
+	if os.Getenv("NOSTR_BBS_RELAYS") == "" {
+		for _, r := range c.signedFallbackRelays {
+			if _, exists := c.RelayConns[r]; !exists && !IsRelaySuspended(r) {
+				rc := NewRelayConnection(r, c, c.TorMgr)
+				c.RelayConns[r] = rc
+				newRelayConns = append(newRelayConns, rc)
+			}
+		}
+	}
 	alreadyStarted := c.periodicLoopsStarted
 	c.periodicLoopsStarted = true
 	c.mu.Unlock()
@@ -1833,6 +1861,7 @@ func (c *NostrClient) StartRelays() {
 	for _, rc := range newRelayConns {
 		rc.Start()
 	}
+	c.LoadCachedNetworkEndpoints()
 
 	if !alreadyStarted {
 		go c.startPresenceHeartbeat()
@@ -1842,6 +1871,7 @@ func (c *NostrClient) StartRelays() {
 		go c.StartSnapshotUpdater()
 		go c.startCoverTrafficLoop()
 		go c.startTempCleanupScheduler()
+		c.scheduleGitHubManifestFallback(20*time.Second, false)
 	}
 	go func() {
 		time.Sleep(2 * time.Second)
@@ -1952,12 +1982,33 @@ func (c *NostrClient) RegisterPendingEvent(ev *models.Event, msgID string) {
 	if ev == nil || ev.ID == "" {
 		return
 	}
+	// Never track ephemeral NIP-01 events (20000..29999, e.g. Kind 20004/20059 companion DMs)
+	// as durable outbox items: an ephemeral-only OK:true MUST NOT mark durable delivery as "sent".
+	if ev.Kind >= 20000 && ev.Kind < 30000 {
+		return
+	}
 	c.outboxMu.Lock()
-	c.outboxPendingEvents[ev.ID] = ev
+	if c.outboxPendingEvents == nil {
+		c.outboxPendingEvents = make(map[string]*models.Event)
+	}
+	if c.outboxEventToMsgID == nil {
+		c.outboxEventToMsgID = make(map[string]string)
+	}
+	evIDLow := strings.ToLower(ev.ID)
+	mappedID := ev.ID
 	if msgID != "" {
-		c.outboxEventToMsgID[ev.ID] = msgID
-	} else {
-		c.outboxEventToMsgID[ev.ID] = ev.ID
+		mappedID = msgID
+	}
+	mappedLow := strings.ToLower(mappedID)
+	c.outboxPendingEvents[evIDLow] = ev
+	c.outboxEventToMsgID[evIDLow] = mappedID
+	if c.outboxConfirmedEvents != nil {
+		delete(c.outboxConfirmedEvents, evIDLow)
+		delete(c.outboxConfirmedEvents, mappedLow)
+	}
+	if c.outboxFailedEvents != nil {
+		delete(c.outboxFailedEvents, evIDLow)
+		delete(c.outboxFailedEvents, mappedLow)
 	}
 	c.outboxMu.Unlock()
 	c.WakeOutboxWorker()
@@ -1983,14 +2034,46 @@ func (c *NostrClient) IsEventPending(eventID string) bool {
 	return false
 }
 
+// IsEventConfirmed reports whether eventID (or its mapped message ID) received a genuine
+// persistent relay OK:true confirmation via MarkMessageSent.
+func (c *NostrClient) IsEventConfirmed(eventID string) bool {
+	if c == nil || eventID == "" {
+		return false
+	}
+	id := strings.ToLower(eventID)
+	c.outboxMu.RLock()
+	ok := c.outboxConfirmedEvents != nil && c.outboxConfirmedEvents[id]
+	c.outboxMu.RUnlock()
+	return ok
+}
+
+// IsEventFailed reports whether eventID (or its mapped message ID) was permanently rejected
+// and purged via PurgeInvalidOutboxEvent.
+func (c *NostrClient) IsEventFailed(eventID string) bool {
+	if c == nil || eventID == "" {
+		return false
+	}
+	id := strings.ToLower(eventID)
+	c.outboxMu.RLock()
+	ok := c.outboxFailedEvents != nil && c.outboxFailedEvents[id]
+	c.outboxMu.RUnlock()
+	return ok
+}
+
 func (c *NostrClient) WaitForConfirmation(id string, timeout time.Duration) bool {
 	if id == "" {
 		return false
 	}
 	id = strings.ToLower(id)
 
-	if !c.IsEventPending(id) {
+	if c.IsEventConfirmed(id) {
 		return true
+	}
+	if c.IsEventFailed(id) {
+		return false
+	}
+	if !c.IsEventPending(id) {
+		return false
 	}
 
 	if c.GetConnectedRelaysCount() == 0 {
@@ -2022,11 +2105,19 @@ func (c *NostrClient) WaitForConfirmation(id string, timeout time.Duration) bool
 		c.confirmMu.Unlock()
 	}()
 
+	// Re-check after registering channel to close any lost-wakeup race.
+	if c.IsEventConfirmed(id) {
+		return true
+	}
+	if c.IsEventFailed(id) {
+		return false
+	}
+
 	select {
 	case <-ch:
-		return true
+		return c.IsEventConfirmed(id)
 	case <-time.After(timeout):
-		return !c.IsEventPending(id)
+		return c.IsEventConfirmed(id)
 	}
 }
 
@@ -2063,6 +2154,19 @@ func (c *NostrClient) MarkMessageSent(eventID string) {
 	if msgID == "" {
 		msgID = eventID
 	}
+	msgIDLow := strings.ToLower(msgID)
+	if c.outboxConfirmedEvents == nil {
+		c.outboxConfirmedEvents = make(map[string]bool)
+	}
+	if len(c.outboxConfirmedEvents) > 4096 {
+		clear(c.outboxConfirmedEvents)
+	}
+	c.outboxConfirmedEvents[eventID] = true
+	c.outboxConfirmedEvents[msgIDLow] = true
+	if c.outboxFailedEvents != nil {
+		delete(c.outboxFailedEvents, eventID)
+		delete(c.outboxFailedEvents, msgIDLow)
+	}
 	if hasPending {
 		delete(c.outboxPendingEvents, eventID)
 		delete(c.outboxLastSent, eventID)
@@ -2073,6 +2177,7 @@ func (c *NostrClient) MarkMessageSent(eventID string) {
 	if hasMapped || hasPending {
 		for eid, mid := range c.outboxEventToMsgID {
 			if strings.EqualFold(mid, msgID) || strings.EqualFold(mid, eventID) {
+				c.outboxConfirmedEvents[strings.ToLower(eid)] = true
 				delete(c.outboxPendingEvents, eid)
 				delete(c.outboxEventToMsgID, eid)
 				delete(c.outboxLastSent, eid)
@@ -2092,8 +2197,8 @@ func (c *NostrClient) MarkMessageSent(eventID string) {
 				}
 			}
 		}
-		if msgID != eventID {
-			if chans := c.confirmChans[msgID]; len(chans) > 0 {
+		if msgIDLow != eventID {
+			if chans := c.confirmChans[msgIDLow]; len(chans) > 0 {
 				for _, ch := range chans {
 					select {
 					case ch <- struct{}{}:
@@ -2148,24 +2253,39 @@ func (c *NostrClient) MarkMessageSent(eventID string) {
 			}
 		}
 	}
+	for _, thMap := range c.AreaThreadsMap {
+		for _, th := range thMap {
+			if th != nil {
+				for _, m := range th.GetMessagesUnsafe() {
+					if m != nil && (strings.EqualFold(m.ID, msgID) || strings.EqualFold(m.ID, eventID)) {
+						if m.Status != "sent" {
+							m.Status = "sent"
+							updated = true
+						}
+					}
+				}
+			}
+		}
+	}
 	if updated {
 		c.InvalidateVisibleTreeLocked()
 		c.snapDirty = true
 	}
+	st := c.Storage
+	onMsg := c.OnMessageReceived
 	c.mu.Unlock()
 
-	if c.Storage != nil {
-		_ = c.Storage.UpdateMessageStatus(msgID, "sent")
+	if st != nil {
+		_ = st.UpdateMessageStatus(msgID, "sent")
 		if msgID != eventID {
-			_ = c.Storage.UpdateMessageStatus(eventID, "sent")
+			_ = st.UpdateMessageStatus(eventID, "sent")
 		}
 	}
 
 	if updated {
 		logger.Log("OUTBOX", "Message %s marked as SENT", msgID[:min(8, len(msgID))])
-		if c.OnMessageReceived != nil {
-			cb := c.OnMessageReceived
-			go cb("", nil)
+		if onMsg != nil {
+			go onMsg("", nil)
 		}
 	}
 }
@@ -2184,15 +2304,60 @@ func (c *NostrClient) PurgeInvalidOutboxEvent(eventID, reason string) {
 	if msgID == "" {
 		msgID = eventID
 	}
+	msgIDLow := strings.ToLower(msgID)
+	if c.outboxFailedEvents == nil {
+		c.outboxFailedEvents = make(map[string]bool)
+	}
+	if len(c.outboxFailedEvents) > 4096 {
+		clear(c.outboxFailedEvents)
+	}
+	c.outboxFailedEvents[eventID] = true
+	c.outboxFailedEvents[msgIDLow] = true
+	if c.outboxConfirmedEvents != nil {
+		delete(c.outboxConfirmedEvents, eventID)
+		delete(c.outboxConfirmedEvents, msgIDLow)
+	}
 	delete(c.outboxPendingEvents, eventID)
 	delete(c.outboxEventToMsgID, eventID)
+	delete(c.recentOutboundEvents, eventID)
+	delete(c.recentOutboundAcks, eventID)
 	for eid, mid := range c.outboxEventToMsgID {
 		if strings.EqualFold(mid, msgID) || strings.EqualFold(mid, eventID) {
+			c.outboxFailedEvents[strings.ToLower(eid)] = true
+			if c.outboxConfirmedEvents != nil {
+				delete(c.outboxConfirmedEvents, strings.ToLower(eid))
+			}
 			delete(c.outboxPendingEvents, eid)
 			delete(c.outboxEventToMsgID, eid)
+			delete(c.recentOutboundEvents, eid)
+			delete(c.recentOutboundAcks, eid)
 		}
 	}
 	c.outboxMu.Unlock()
+
+	// Wake any WaitForConfirmation callers so they return false promptly rather than timing out.
+	c.confirmMu.Lock()
+	if c.confirmChans != nil {
+		if chans := c.confirmChans[eventID]; len(chans) > 0 {
+			for _, ch := range chans {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			}
+		}
+		if msgIDLow != eventID {
+			if chans := c.confirmChans[msgIDLow]; len(chans) > 0 {
+				for _, ch := range chans {
+					select {
+					case ch <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	}
+	c.confirmMu.Unlock()
 
 	// 1. Update status in SQLite
 	if c.Storage != nil {
@@ -2391,7 +2556,7 @@ func (c *NostrClient) RetryPendingOutbox() {
 				}
 				if _, exists := c.outboxPendingEvents[strings.ToLower(pm.ID)]; !exists {
 					var ev models.Event
-					if pm.RawEventJSON != "" && json.Unmarshal([]byte(pm.RawEventJSON), &ev) == nil && ev.ID != "" {
+					if pm.RawEventJSON != "" && json.Unmarshal([]byte(pm.RawEventJSON), &ev) == nil && ev.ID != "" && len(ev.PubKey) == 64 && len(ev.Sig) == 128 {
 						evID := strings.ToLower(ev.ID)
 						c.outboxPendingEvents[evID] = &ev
 						c.outboxEventToMsgID[evID] = pm.ID
@@ -2473,7 +2638,7 @@ func (c *NostrClient) RetryMessage(msgID string) (bool, string) {
 			for _, pm := range pendingMsgs {
 				if pm != nil && (strings.EqualFold(pm.ID, cleanID)) {
 					var ev models.Event
-					if pm.RawEventJSON != "" && json.Unmarshal([]byte(pm.RawEventJSON), &ev) == nil && ev.ID != "" {
+					if pm.RawEventJSON != "" && json.Unmarshal([]byte(pm.RawEventJSON), &ev) == nil && ev.ID != "" && len(ev.PubKey) == 64 && len(ev.Sig) == 128 {
 						targetEv = &ev
 						c.RegisterPendingEvent(&ev, pm.ID)
 						break
@@ -2491,7 +2656,7 @@ func (c *NostrClient) RetryMessage(msgID string) (bool, string) {
 				if m != nil && strings.EqualFold(m.ID, cleanID) {
 					if m.RawEventJSON != "" {
 						var ev models.Event
-						if json.Unmarshal([]byte(m.RawEventJSON), &ev) == nil && ev.ID != "" {
+						if json.Unmarshal([]byte(m.RawEventJSON), &ev) == nil && ev.ID != "" && len(ev.PubKey) == 64 && len(ev.Sig) == 128 {
 							targetEv = &ev
 							c.RegisterPendingEvent(&ev, m.ID)
 							break

@@ -18,7 +18,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nostr_bbs/pkg/crypto"
@@ -28,10 +30,62 @@ import (
 // Default public Blossom servers supporting PUT/GET blobs
 var DefaultBlossomServers = []string{
 	"https://nostr.download",
-	"https://cdn.nostrcheck.me",
 	"https://blossom.primal.net",
 	"https://blossom.band",
+	"https://cdn.nostrcheck.me",
 	"https://nostrcheck.me",
+}
+
+var (
+	signedBlossomMu      sync.RWMutex
+	signedBlossomServers []string
+)
+
+// SetSignedBlossomServers updates the dynamically rotated, cryptographically signed Blossom
+// server list without overwriting DefaultBlossomServers or user-configured settings.
+func SetSignedBlossomServers(servers []string) {
+	cleaned := make([]string, 0, len(servers))
+	seen := make(map[string]bool)
+	for _, s := range servers {
+		u := strings.TrimRight(strings.TrimSpace(s), "/")
+		if u == "" || seen[strings.ToLower(u)] {
+			continue
+		}
+		seen[strings.ToLower(u)] = true
+		cleaned = append(cleaned, u)
+	}
+	signedBlossomMu.Lock()
+	signedBlossomServers = cleaned
+	signedBlossomMu.Unlock()
+}
+
+// GetEffectiveBlossomServers returns signed rotated Blossom servers (if any) merged ahead of
+// DefaultBlossomServers with duplicates removed.
+func GetEffectiveBlossomServers() []string {
+	signedBlossomMu.RLock()
+	signed := append([]string(nil), signedBlossomServers...)
+	signedBlossomMu.RUnlock()
+
+	if len(signed) == 0 {
+		return append([]string(nil), DefaultBlossomServers...)
+	}
+	res := make([]string, 0, len(signed)+len(DefaultBlossomServers))
+	seen := make(map[string]bool, len(signed)+len(DefaultBlossomServers))
+	for _, list := range [][]string{signed, DefaultBlossomServers} {
+		for _, s := range list {
+			u := strings.TrimRight(strings.TrimSpace(s), "/")
+			if u == "" {
+				continue
+			}
+			k := strings.ToLower(u)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			res = append(res, u)
+		}
+	}
+	return res
 }
 
 // UseEphemeralBlossomAuth controls whether uploads to Blossom servers use disposable,
@@ -104,14 +158,16 @@ func CalculateUploadTimeout(sizeBytes int64) time.Duration {
 
 // MediaRef represents an encrypted media attachment reference
 type MediaRef struct {
-	URL         string `json:"url"`                  // Full URL including #key=...&nonce=... or #v=2&k2=...
-	DownloadURL string `json:"download_url"`         // Server URL without fragment
-	Version     int    `json:"version,omitempty"`    // 0/1 = monolithic v1, 2 = Chunked AEAD v2
-	ChunkSize   int64  `json:"chunk_size,omitempty"` // Plaintext chunk size in bytes for v2
-	KeyHex      string `json:"key_hex"`              // 32-byte AES key hex
-	NonceHex    string `json:"nonce_hex"`            // 12-byte GCM nonce hex
-	OriginalX   string `json:"sha256"`               // SHA-256 of decrypted original content
-	MimeType    string `json:"mime_type"`            // e.g. "video/mp4", "image/jpeg"
+	URL         string `json:"url"`                   // Full URL including #key=...&nonce=..., #v=2&k2=..., or #v=3&k3=...
+	DownloadURL string `json:"download_url"`          // Server URL without fragment
+	Version     int    `json:"version,omitempty"`     // 0/1 = monolithic v1, 2 = Chunked AEAD v2, 3 = Multi-Block Blossom v3
+	ChunkSize   int64  `json:"chunk_size,omitempty"`  // Plaintext chunk size in bytes for v2
+	BlockSize   int64  `json:"block_size,omitempty"`  // Plaintext block size in bytes for v3 (default 4 MiB)
+	BlockCount  int    `json:"block_count,omitempty"` // Total number of blocks for v3
+	KeyHex      string `json:"key_hex"`               // 32-byte AES key hex
+	NonceHex    string `json:"nonce_hex"`             // 12-byte GCM nonce hex
+	OriginalX   string `json:"sha256"`                // SHA-256 of decrypted original content
+	MimeType    string `json:"mime_type"`             // e.g. "video/mp4", "image/jpeg"
 	FileName    string `json:"file_name"`
 	Size        int64  `json:"size"` // Original unencrypted file size
 }
@@ -263,12 +319,16 @@ func IsBlossomMediaURL(rawURL string) bool {
 	if vals.Get("v") == "2" && vals.Get("k2") != "" && vals.Get("n2") != "" && vals.Get("cs") != "" {
 		return true
 	}
+	if vals.Get("v") == "3" && vals.Get("k3") != "" && vals.Get("n3") != "" && vals.Get("bs") != "" && vals.Get("bc") != "" {
+		return true
+	}
 	return false
 }
 
 // ParseMediaURLWithFragment parses a Blossom encrypted media URL in either:
 // - v1: https://server/blobs/<sha256>#key=<hex>&nonce=<hex>&m=<mime>&name=<fname>&size=<sz>
 // - v2: https://server/blobs/<sha256>#v=2&k2=<hex>&n2=<hex>&cs=<bytes>&x=<sha256>&m=<mime>&name=<fname>&size=<sz>
+// - v3: https://server/blobs/<manifest_sha>#v=3&k3=<hex>&n3=<hex>&bs=<bytes>&bc=<count>&x=<sha256>&m=<mime>&name=<fname>&size=<sz>
 func ParseMediaURLWithFragment(fullURL string) (*MediaRef, error) {
 	idx := strings.Index(fullURL, "#")
 	if idx == -1 {
@@ -285,6 +345,53 @@ func ParseMediaURLWithFragment(fullURL string) (*MediaRef, error) {
 		return &MediaRef{URL: fullURL, DownloadURL: downloadURL}, nil
 	}
 
+	if vals.Get("v") == "3" || (vals.Get("k3") != "" && vals.Get("n3") != "") {
+		ref := &MediaRef{
+			URL:         fullURL,
+			DownloadURL: downloadURL,
+			Version:     MediaVersionV3,
+			KeyHex:      strings.TrimSpace(vals.Get("k3")),
+			NonceHex:    strings.TrimSpace(vals.Get("n3")),
+			OriginalX:   strings.ToLower(strings.TrimSpace(vals.Get("x"))),
+			MimeType:    vals.Get("m"),
+			FileName:    vals.Get("name"),
+		}
+		if bsStr := strings.TrimSpace(vals.Get("bs")); bsStr != "" {
+			v, pErr := strconv.ParseInt(bsStr, 10, 64)
+			if pErr != nil {
+				return nil, fmt.Errorf("invalid v3 media URL: malformed bs %q", bsStr)
+			}
+			ref.BlockSize = v
+		}
+		if bcStr := strings.TrimSpace(vals.Get("bc")); bcStr != "" {
+			v, pErr := strconv.Atoi(bcStr)
+			if pErr != nil {
+				return nil, fmt.Errorf("invalid v3 media URL: malformed bc %q", bcStr)
+			}
+			ref.BlockCount = v
+		}
+		if szStr := strings.TrimSpace(vals.Get("size")); szStr != "" {
+			v, pErr := strconv.ParseInt(szStr, 10, 64)
+			if pErr != nil {
+				return nil, fmt.Errorf("invalid v3 media URL: malformed size %q", szStr)
+			}
+			ref.Size = v
+		}
+		if err := ValidateMultiBlockParams(ref.BlockSize, ref.BlockCount, ref.Size); err != nil {
+			return nil, fmt.Errorf("invalid v3 media URL: %w", err)
+		}
+		if kb, kErr := hex.DecodeString(ref.KeyHex); kErr != nil || len(kb) != 32 {
+			return nil, errors.New("invalid v3 media URL: k3 must be 32-byte hex")
+		}
+		if nb, nErr := hex.DecodeString(ref.NonceHex); nErr != nil || len(nb) != 12 {
+			return nil, errors.New("invalid v3 media URL: n3 must be 12-byte hex")
+		}
+		if xb, xErr := hex.DecodeString(ref.OriginalX); xErr != nil || len(xb) != 32 {
+			return nil, errors.New("invalid v3 media URL: x must be 64-hex SHA-256")
+		}
+		return ref, nil
+	}
+
 	if vals.Get("v") == "2" || (vals.Get("k2") != "" && vals.Get("n2") != "") {
 		ref := &MediaRef{
 			URL:         fullURL,
@@ -297,10 +404,18 @@ func ParseMediaURLWithFragment(fullURL string) (*MediaRef, error) {
 			FileName:    vals.Get("name"),
 		}
 		if csStr := strings.TrimSpace(vals.Get("cs")); csStr != "" {
-			fmt.Sscanf(csStr, "%d", &ref.ChunkSize)
+			v, pErr := strconv.ParseInt(csStr, 10, 64)
+			if pErr != nil {
+				return nil, fmt.Errorf("invalid v2 media URL: malformed cs %q", csStr)
+			}
+			ref.ChunkSize = v
 		}
 		if szStr := strings.TrimSpace(vals.Get("size")); szStr != "" {
-			fmt.Sscanf(szStr, "%d", &ref.Size)
+			v, pErr := strconv.ParseInt(szStr, 10, 64)
+			if pErr != nil {
+				return nil, fmt.Errorf("invalid v2 media URL: malformed size %q", szStr)
+			}
+			ref.Size = v
 		}
 		if err := ValidateChunkSize(ref.ChunkSize); err != nil {
 			return nil, fmt.Errorf("invalid v2 media URL: %w", err)
@@ -330,8 +445,12 @@ func ParseMediaURLWithFragment(fullURL string) (*MediaRef, error) {
 		MimeType:    vals.Get("m"),
 		FileName:    vals.Get("name"),
 	}
-	if szStr := vals.Get("size"); szStr != "" {
-		fmt.Sscanf(szStr, "%d", &ref.Size)
+	if szStr := strings.TrimSpace(vals.Get("size")); szStr != "" {
+		v, pErr := strconv.ParseInt(szStr, 10, 64)
+		if pErr != nil || v < 0 {
+			return nil, fmt.Errorf("invalid v1 media URL: malformed size %q", szStr)
+		}
+		ref.Size = v
 	}
 	return ref, nil
 }
@@ -487,158 +606,25 @@ func UploadEncryptedMediaWithProgress(ctx context.Context, torMgr *tor.TorManage
 	blobHash := sha256.Sum256(ciphertext)
 	blobHashHex := hex.EncodeToString(blobHash[:])
 
-	// 3. Prepare servers list:
-	// For application/octet-stream or general binary files, ensure nostr.download is first
-	servers := append([]string{}, DefaultBlossomServers...)
-	isMedia := strings.HasPrefix(mimeType, "image/") || strings.HasPrefix(mimeType, "video/") || strings.HasPrefix(mimeType, "audio/")
-	if !isMedia {
-		var reordered []string
-		for _, s := range servers {
-			if strings.Contains(s, "nostr.download") {
-				reordered = append([]string{s}, reordered...)
-			} else {
-				reordered = append(reordered, s)
-			}
-		}
-		servers = reordered
-	}
+	// 3. Prepare ranked Blossom servers (signed + DefaultBlossomServers, penalized servers moved to tail)
+	servers := buildBlossomServerCandidates(serverBaseURL, mimeType)
 
-	if serverBaseURL != "" {
-		servers = append([]string{serverBaseURL}, servers...)
-	}
-
-	serverTimeout := CalculateUploadTimeout(origSize)
-	httpClient := torMgr.GetHTTPClient(0) // rely on context deadlines
-
-	doUpload := func(reqCtx context.Context, uploadTo string, data []byte) (*http.Response, error) {
-		pr := &progressReader{
-			reader:     bytes.NewReader(data),
-			total:      int64(len(data)),
-			onProgress: onProgress,
-		}
-		req, err := http.NewRequestWithContext(reqCtx, http.MethodPut, uploadTo, pr)
-		if err != nil {
-			return nil, err
-		}
-		reqContentType := mimeType
-		if reqContentType == "" {
-			reqContentType = "application/octet-stream"
-		}
-		req.Header.Set("Content-Type", reqContentType)
-		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(data)))
-		req.Header.Set("X-SHA-256", blobHashHex)
-		req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-		// Attach BUD-11 Blossom Authorization (kind 24242) if keys provided
-		if len(uploadPriv) == 32 && uploadPub != "" {
-			authHeader, authErr := BuildBlossomAuthHeader(blobHashHex, uploadPriv, uploadPub)
-			if authErr == nil {
-				req.Header.Set("Authorization", authHeader)
-			}
-		}
-		return httpClient.Do(req)
-	}
-
-	var resp *http.Response
-	var lastErr error
-	var successfulServer string
-
-	// Iterate through servers until success
-	attempted := make(map[string]bool)
-	for _, s := range servers {
-		sClean := strings.TrimRight(s, "/")
-		if attempted[sClean] {
-			continue
-		}
-		attempted[sClean] = true
-
-		serverCtx, serverCancel := context.WithTimeout(ctx, serverTimeout)
-
-		// Optimization (BUD-01): Check if blob already exists on server via HEAD /<sha256>
-		targetBlobURL := fmt.Sprintf("%s/%s", sClean, blobHashHex)
-		headReq, headErr := http.NewRequestWithContext(serverCtx, http.MethodHead, targetBlobURL, nil)
-		if headErr == nil {
-			headResp, errH := httpClient.Do(headReq)
-			if errH == nil && headResp != nil {
-				headResp.Body.Close()
-				if headResp.StatusCode == http.StatusOK {
-					serverCancel()
-					keyHex := hex.EncodeToString(key)
-					nonceHex := hex.EncodeToString(nonce)
-					fullURL := ConstructMediaURL(targetBlobURL, keyHex, nonceHex, origSHA, mimeType, fileName, origSize)
-					return &MediaRef{
-						URL:         fullURL,
-						DownloadURL: targetBlobURL,
-						KeyHex:      keyHex,
-						NonceHex:    nonceHex,
-						OriginalX:   origSHA,
-						MimeType:    mimeType,
-						FileName:    fileName,
-						Size:        origSize,
-					}, nil
-				}
-			}
-		}
-
-		targetUploadURL := fmt.Sprintf("%s/upload", sClean)
-		r, err := doUpload(serverCtx, targetUploadURL, ciphertext)
-		if err != nil || (r != nil && r.StatusCode != http.StatusOK && r.StatusCode != http.StatusCreated) {
-			// BUD-01 fallback: PUT /<sha256>
-			if r != nil && r.Body != nil {
-				r.Body.Close()
-			}
-			r2, err2 := doUpload(serverCtx, targetBlobURL, ciphertext)
-			if err2 == nil && r2 != nil && (r2.StatusCode == http.StatusOK || r2.StatusCode == http.StatusCreated) {
-				r = r2
-				err = nil
-			} else if r2 != nil {
-				r = r2
-				err = err2
-			}
-		}
-		if err == nil && r != nil && (r.StatusCode == http.StatusOK || r.StatusCode == http.StatusCreated) {
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-			resp = r
-			successfulServer = sClean
-			lastErr = nil
-			serverCancel()
-			break
-		}
-		if r != nil {
-			bodySnippet, _ := io.ReadAll(io.LimitReader(r.Body, 512))
-			r.Body.Close()
-			lastErr = fmt.Errorf("blossom server '%s' responded with status %d: %s", sClean, r.StatusCode, strings.TrimSpace(string(bodySnippet)))
-		} else if err != nil {
-			lastErr = fmt.Errorf("upload to '%s' failed: %w", sClean, err)
-		}
-		serverCancel()
-	}
-
-	if resp == nil {
-		if lastErr != nil {
-			return nil, fmt.Errorf("all Blossom upload attempts failed. Last error: %w", lastErr)
-		}
-		return nil, errors.New("all Blossom upload attempts failed")
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("blossom server responded with status %d: %s", resp.StatusCode, string(bodySnippet))
-	}
-
-	// Try reading server descriptor JSON response
-	var blossomResp struct {
-		URL string `json:"url"`
-		SHA string `json:"sha256"`
-	}
-	rawResp, _ := io.ReadAll(resp.Body)
-	_ = json.Unmarshal(rawResp, &blossomResp)
-
-	blobDownloadURL := blossomResp.URL
-	if blobDownloadURL == "" {
-		blobDownloadURL = fmt.Sprintf("%s/%s", successfulServer, blobHashHex)
+	blobDownloadURL, _, err := uploadBlobToBlossomServers(
+		ctx,
+		torMgr,
+		servers,
+		mimeType,
+		blobHashHex,
+		int64(len(ciphertext)),
+		func() (io.Reader, error) {
+			return bytes.NewReader(ciphertext), nil
+		},
+		uploadPriv,
+		uploadPub,
+		onProgress,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("all Blossom upload attempts failed. Last error: %w", err)
 	}
 
 	keyHex := hex.EncodeToString(key)
@@ -709,6 +695,7 @@ type DownloadOptions struct {
 
 var voqTempFilePrefixes = []string{
 	".voq-media-",
+	".voq-mb3-",
 	".voq-upd-",
 	".voq-upd-gz-",
 }
@@ -848,35 +835,6 @@ func DownloadAndDecryptMediaWithOptions(ctx context.Context, torMgr *tor.TorMana
 		client = (&tor.TorManager{}).GetUntrustedHTTPClient(0)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ref.DownloadURL, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("download failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("blob download returned status %d", resp.StatusCode)
-	}
-
-	// Pre-body Content-Length check before spooling.
-	if resp.ContentLength > hardSpoolCeiling {
-		return nil, nil, fmt.Errorf("%w: response length %d exceeds %d bytes", ErrMediaExceedsAbsoluteLimit, resp.ContentLength, hardCeiling)
-	}
-	if !opts.ConfirmLarge && resp.ContentLength > effectiveSpoolLimit {
-		return nil, nil, &MediaSizeConfirmationError{DeclaredSize: resp.ContentLength, DefaultLimit: defaultLimit}
-	}
-
-	contentLen := resp.ContentLength
-	if contentLen <= 0 && ref.Size > 0 {
-		contentLen = ref.Size
-	}
-
 	// Spool response body to a unique private (0600) temp file with hard byte limit.
 	tempDir := opts.TempDir
 	if tempDir == "" {
@@ -893,30 +851,111 @@ func DownloadAndDecryptMediaWithOptions(ctx context.Context, torMgr *tor.TorMana
 		_ = os.Remove(tmpPath)
 	}()
 
-	chunk := make([]byte, 32*1024)
-	var totalRead int64
-	for {
-		n, rErr := resp.Body.Read(chunk)
-		if n > 0 {
-			totalRead += int64(n)
-			if totalRead > effectiveSpoolLimit {
-				if !opts.ConfirmLarge && totalRead <= hardSpoolCeiling {
-					return nil, nil, &MediaSizeConfirmationError{DeclaredSize: totalRead, DefaultLimit: defaultLimit}
+	stallTimeout := EffectiveStallTimeout(torMgr)
+	serverBase := extractBlossomServerBase(ref.DownloadURL)
+
+	attemptPrimaryGET := func() (bool, error) {
+		getCtx, getCancel := context.WithCancel(ctx)
+		defer getCancel()
+		wd := NewStallWatchdog(stallTimeout, getCancel, nil)
+		defer wd.Stop()
+
+		req, rErr := http.NewRequestWithContext(getCtx, http.MethodGet, ref.DownloadURL, nil)
+		if rErr != nil {
+			return false, rErr
+		}
+		req.Header.Set("User-Agent", "NostrBBS/2.0 (Anonymous; Tor)")
+
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			if wd.Tripped() {
+				return true, fmt.Errorf("download failed: %w: %v", ErrTransferStalled, doErr)
+			}
+			return false, fmt.Errorf("download failed: %w", doErr)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			return false, fmt.Errorf("blob download returned status %d", resp.StatusCode)
+		}
+
+		// Pre-body Content-Length check before spooling.
+		if resp.ContentLength > hardSpoolCeiling {
+			return false, fmt.Errorf("%w: response length %d exceeds %d bytes", ErrMediaExceedsAbsoluteLimit, resp.ContentLength, hardCeiling)
+		}
+		if !opts.ConfirmLarge && resp.ContentLength > effectiveSpoolLimit {
+			return false, &MediaSizeConfirmationError{DeclaredSize: resp.ContentLength, DefaultLimit: defaultLimit}
+		}
+
+		contentLen := resp.ContentLength
+		if contentLen <= 0 && ref.Size > 0 {
+			contentLen = ref.Size
+		}
+
+		wd.SetCloser(resp.Body)
+		wd.Reset()
+		wdReader := wd.WrapReader(resp.Body)
+
+		chunk := make([]byte, 32*1024)
+		var totalRead int64
+		for {
+			n, rErr := wdReader.Read(chunk)
+			if n > 0 {
+				totalRead += int64(n)
+				if totalRead > effectiveSpoolLimit {
+					if !opts.ConfirmLarge && totalRead <= hardSpoolCeiling {
+						return false, &MediaSizeConfirmationError{DeclaredSize: totalRead, DefaultLimit: defaultLimit}
+					}
+					return false, fmt.Errorf("%w: stream exceeded %d bytes", ErrMediaExceedsAbsoluteLimit, effectivePlaintextLimit)
 				}
-				return nil, nil, fmt.Errorf("%w: stream exceeded %d bytes", ErrMediaExceedsAbsoluteLimit, effectivePlaintextLimit)
+				if _, wErr := tmpFile.Write(chunk[:n]); wErr != nil {
+					return false, fmt.Errorf("failed to write media spool file: %w", wErr)
+				}
+				if onProgress != nil {
+					onProgress(totalRead, contentLen)
+				}
 			}
-			if _, wErr := tmpFile.Write(chunk[:n]); wErr != nil {
-				return nil, nil, fmt.Errorf("failed to write media spool file: %w", wErr)
-			}
-			if onProgress != nil {
-				onProgress(totalRead, contentLen)
+			if rErr != nil {
+				if rErr == io.EOF {
+					if resp.ContentLength > 0 && totalRead < resp.ContentLength {
+						return true, fmt.Errorf("failed to read response: %w (%d/%d bytes)", io.ErrUnexpectedEOF, totalRead, resp.ContentLength)
+					}
+					break
+				}
+				return wd.Tripped(), fmt.Errorf("failed to read response: %w", rErr)
 			}
 		}
-		if rErr != nil {
-			if rErr == io.EOF {
-				break
+		return false, nil
+	}
+
+	stalled, dlErr := attemptPrimaryGET()
+	if dlErr != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if shouldAttemptRangeFallback(dlErr, stalled) {
+			if serverBase != "" && ctx.Err() == nil {
+				RecordBlossomStall(serverBase, "download_stalled")
 			}
-			return nil, nil, fmt.Errorf("failed to read response: %w", rErr)
+			if canUseSub12KBRangeFallback(torMgr) && ctx.Err() == nil {
+				if _, rngErr := downloadBlobViaSub12KBRange(
+					ctx,
+					client,
+					ref.DownloadURL,
+					tmpFile,
+					effectiveSpoolLimit,
+					hardSpoolCeiling,
+					defaultLimit,
+					opts.ConfirmLarge,
+					onProgress,
+				); rngErr != nil {
+					return nil, nil, rngErr
+				}
+			} else {
+				return nil, nil, dlErr
+			}
+		} else {
+			return nil, nil, dlErr
 		}
 	}
 

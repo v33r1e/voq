@@ -23,13 +23,15 @@ const (
 	ChunkNostrKind = 30100
 	// ManifestDTag is the Nostr identifier tag ("d" tag) for release manifests.
 	ManifestDTag = "nostr-golded-release"
+	// EndpointsDTag is the Nostr identifier tag ("d" tag) for signed network endpoints rotation configs.
+	EndpointsDTag = "nostr-golded-endpoints"
 )
 
 var (
 	// CurrentAppVersionCode is the running application build number.
-	CurrentAppVersionCode = 88
+	CurrentAppVersionCode = 89
 	// CurrentAppVersionName is the human-readable version string.
-	CurrentAppVersionName = "1.0.88"
+	CurrentAppVersionName = "1.0.89"
 	versionMu             sync.RWMutex
 )
 

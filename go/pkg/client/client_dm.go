@@ -37,11 +37,23 @@ import (
 	"nostr_bbs/pkg/storage"
 )
 
-// MaxInlineImageBytes defines maximum compressed inline image size in bytes so total
-// NIP-59 / Double Ratchet padded payload stays strictly below Nostr relays 64KB frame limit.
-const MaxInlineImageBytes = 24000
+// MaxInlineImageBytes defines maximum compressed inline image size in bytes so
+// inline image previews and Gift Wrap envelopes stay strictly under the ~16 KiB DPI cutoff.
+const MaxInlineImageBytes = 5500
+
+// MaxGiftWrapWireBytes defines the maximum marshaled Nostr ["EVENT", giftWrap] wire size
+// (< 15 KiB = 15360 bytes) for DM image/preview envelopes so even triple-hybrid PQC Gift Wraps
+// slip safely under ~16 KiB per-connection DPI throttling.
+const MaxGiftWrapWireBytes = 15200
 
 func CompressImageAttachment(raw []byte, ext string) ([]byte, string) {
+	return CompressImageAttachmentToBudget(raw, ext, MaxInlineImageBytes)
+}
+
+func CompressImageAttachmentToBudget(raw []byte, ext string, maxBytes int) ([]byte, string) {
+	if maxBytes <= 0 {
+		maxBytes = MaxInlineImageBytes
+	}
 	mime := "application/octet-stream"
 	extClean := strings.ToLower(ext)
 	ct := http.DetectContentType(raw)
@@ -60,22 +72,15 @@ func CompressImageAttachment(raw []byte, ext string) ([]byte, string) {
 		mime = "image/svg+xml"
 	}
 
-	// Fast path: if image already fits under MaxInlineImageBytes, return directly!
-	if len(raw) <= MaxInlineImageBytes {
+	// Fast path: if image already fits under maxBytes, return directly!
+	if len(raw) <= maxBytes {
 		return raw, mime
 	}
 
-	// Decode and downscale image so total event payload stays under MaxInlineImageBytes (relay 64KB message limits)
+	// Decode and downscale image so payload fits strictly within maxBytes
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		if len(raw) <= MaxInlineImageBytes {
-			if extClean == ".png" {
-				mime = "image/png"
-			} else if extClean == ".gif" {
-				mime = "image/gif"
-			} else if extClean == ".svg" {
-				mime = "image/svg+xml"
-			}
+		if len(raw) <= maxBytes {
 			return raw, mime
 		}
 		return nil, mime
@@ -89,8 +94,7 @@ func CompressImageAttachment(raw []byte, ext string) ([]byte, string) {
 
 	orientation := media.GetExifOrientation(raw)
 
-	// Multi-pass downscaling: attempt 500px, 400px, 300px, 200px, 160px until payload <= 32KB
-	for _, maxDim := range []int{500, 400, 300, 200, 160} {
+	resizeImage := func(maxDim int) image.Image {
 		var dst image.Image = img
 		if w > maxDim || h > maxDim {
 			var newW, newH int
@@ -118,52 +122,93 @@ func CompressImageAttachment(raw []byte, ext string) ([]byte, string) {
 			}
 			dst = rgba
 		}
-
 		if orientation > 1 && orientation <= 8 {
 			dst = media.ApplyExifOrientation(dst, orientation)
 		}
+		return dst
+	}
 
+	// Multi-pass downscaling from 400px down to 64px until JPEG fits maxBytes
+	for _, maxDim := range []int{400, 300, 220, 160, 128, 96, 72, 64} {
+		dst := resizeImage(maxDim)
 		for quality := 75; quality >= 15; quality -= 15 {
 			var buf bytes.Buffer
 			if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: quality}); err == nil && buf.Len() > 0 {
-				if buf.Len() <= MaxInlineImageBytes {
+				if buf.Len() <= maxBytes {
 					return buf.Bytes(), "image/jpeg"
 				}
 			}
 		}
 	}
 
-	// Fallback to minimal resolution (140px) and quality down to 5
-	targetW := 140
-	targetH := int(float64(h) * 140.0 / float64(w))
-	if targetH <= 0 {
-		targetH = 1
-	}
-	rgbaMin := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
-	for y := 0; y < targetH; y++ {
-		srcY := bounds.Min.Y + int(float64(y)*float64(h)/float64(targetH))
-		for x := 0; x < targetW; x++ {
-			srcX := bounds.Min.X + int(float64(x)*float64(w)/float64(targetW))
-			rgbaMin.Set(x, y, img.At(srcX, srcY))
-		}
-	}
-	var finalMin image.Image = rgbaMin
-	if orientation > 1 && orientation <= 8 {
-		finalMin = media.ApplyExifOrientation(rgbaMin, orientation)
-	}
-	for q := 15; q >= 5; q -= 5 {
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, finalMin, &jpeg.Options{Quality: q}); err == nil && buf.Len() > 0 {
-			if buf.Len() <= MaxInlineImageBytes {
-				return buf.Bytes(), "image/jpeg"
+	// Fallback to minimal preview resolutions (48px, 32px) and low quality down to 5
+	for _, minDim := range []int{48, 32} {
+		dst := resizeImage(minDim)
+		for q := 20; q >= 5; q -= 5 {
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: q}); err == nil && buf.Len() > 0 {
+				if buf.Len() <= maxBytes {
+					return buf.Bytes(), "image/jpeg"
+				}
 			}
 		}
 	}
 
-	if len(raw) <= MaxInlineImageBytes {
+	if len(raw) <= maxBytes {
 		return raw, mime
 	}
 	return nil, mime
+}
+
+// estimateGiftWrapWireBytes calculates a conservative upper bound for the marshaled
+// ["EVENT", giftWrap] Nostr wire frame given the plaintext pMap length, rumorTags JSON length,
+// and active encryption layers (classical, ML-KEM-768, HQC-128, Double Ratchet, NIP-40 expiration).
+func estimateGiftWrapWireBytes(payloadLen, rumorTagsJSONLen int, useRatchet, isPQC, hasPQ2, isEphemeral bool) int {
+	rumorContentLen := payloadLen
+	if useRatchet {
+		paddedLen := padding.TargetBucketSize(payloadLen)
+		// AES-GCM (+28 B) -> base64 (4/3x) + RatchetPayload JSON header (~130 B)
+		rumorContentLen = ((paddedLen+28+2)/3)*4 + 130
+	}
+	// Rumor JSON: pubkey/created_at/kind/tags/content + JSON quote escaping overhead (~200 B)
+	rumorJSONLen := rumorContentLen + rumorTagsJSONLen + 200
+	// Seal content = base64(GCM(rumorJSON))
+	encRumorLen := ((rumorJSONLen + 28 + 2) / 3) * 4
+	// Seal JSON (~350 B overhead for id/pubkey/created_at/kind/tags/sig)
+	sealJSONLen := encRumorLen + 350
+	// GiftWrap content = base64(GCM(sealJSON))
+	encSealLen := ((sealJSONLen + 28 + 2) / 3) * 4
+	// Outer ["EVENT", giftWrap] JSON fields + ["p", ...] (~390 B)
+	outerLen := encSealLen + 390
+	if isPQC {
+		outerLen += 2195 // ["pq_ct","<2176 hex>"]
+		if hasPQ2 {
+			outerLen += 5945 // ["pq2_ct","hqc-128-v5","<5912 b64>"]
+		}
+	}
+	if isEphemeral {
+		outerLen += 40 // ["expiration","<ts>"]
+	}
+	return outerLen
+}
+
+// maxPayloadBytesForGiftWrap returns the largest pMap JSON byte length whose wrapped
+// ["EVENT", giftWrap] frame fits strictly under MaxGiftWrapWireBytes.
+func maxPayloadBytesForGiftWrap(rumorTagsJSONLen int, useRatchet, isPQC, hasPQ2, isEphemeral bool) int {
+	const safetyTarget = MaxGiftWrapWireBytes - 100
+	// Binary search over [0, 12000] using estimateGiftWrapWireBytes (monotonically non-decreasing).
+	lo, hi := 0, 12000
+	best := -1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if estimateGiftWrapWireBytes(mid, rumorTagsJSONLen, useRatchet, isPQC, hasPQ2, isEphemeral) <= safetyTarget {
+			best = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best
 }
 
 func (c *NostrClient) SetActiveChatPeer(pk string) {
@@ -240,6 +285,8 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 	var mediaTags [][]string
 	var fileName string
 	var dataURI string
+	var rawImgBytes []byte
+	var rawImgExt string
 
 	if filePath != "" {
 		if fi, statErr := os.Stat(filePath); statErr == nil && fi.Size() > 0 {
@@ -256,8 +303,12 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 					ct := http.DetectContentType(b)
 					isImg = isImg || strings.HasPrefix(ct, "image/")
 
-					// Images are compressed and embedded directly inline into Nostr event without Blossom
+					// Stage 1: generate compact <= 5.5 KiB inline preview so Gift Wrap stays < 15 KiB.
+					// For private DMs whose image exceeds MaxInlineImageBytes (5500 B), keep useInlineImage=false
+					// so Stage 2 also uploads the full-quality image via uploadMediaWithFallback (Blossom / Kind 30101).
 					if isImg {
+						rawImgBytes = b
+						rawImgExt = ext
 						compBytes, mime := CompressImageAttachment(b, ext)
 						if len(compBytes) > 0 && len(compBytes) <= MaxInlineImageBytes {
 							b64 := base64.StdEncoding.EncodeToString(compBytes)
@@ -265,13 +316,15 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 							if !isPrivate {
 								imageTag = []string{"image", dataURI, fileName}
 							}
-							useInlineImage = true
+							if !isPrivate || len(b) <= MaxInlineImageBytes {
+								useInlineImage = true
+							}
 						}
 					}
 				}
 			}
 
-			// If not an inline image (large file, video, audio, archive, doc, binary, etc.), upload anonymously via Blossom
+			// Upload non-inline attachments and Stage 2 full-quality DM images (> 5.5 KiB) via unified media pipeline
 			if !useInlineImage {
 				isTorRunning := c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability())
 				connType := "Tor"
@@ -279,7 +332,7 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 				if !isTorRunning {
 					connType = "Direct HTTPS"
 					statusIcon = "🌐"
-					if c.TorMgr != nil {
+					if c.TorMgr != nil && !c.TorMgr.IsStrictTorOnly() {
 						c.TorMgr.SetAllowDirectFallback(true)
 					}
 				}
@@ -511,14 +564,16 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 						return false, errText
 					}
 
-					// If it was an image and upload failed, fallback to local downscaled compression
+					// If it was an image and upload failed, fallback to local downscaled inline preview
 					if isImg {
-						compBytes, mime := CompressImageAttachment(b, ext)
-						if len(compBytes) > 0 && len(compBytes) <= MaxInlineImageBytes {
-							b64 := base64.StdEncoding.EncodeToString(compBytes)
-							dataURI = fmt.Sprintf("data:%s;base64,%s", mime, b64)
-							if !isPrivate {
-								imageTag = []string{"image", dataURI, fileName}
+						if dataURI == "" {
+							compBytes, mime := CompressImageAttachment(b, ext)
+							if len(compBytes) > 0 && len(compBytes) <= MaxInlineImageBytes {
+								b64 := base64.StdEncoding.EncodeToString(compBytes)
+								dataURI = fmt.Sprintf("data:%s;base64,%s", mime, b64)
+								if !isPrivate {
+									imageTag = []string{"image", dataURI, fileName}
+								}
 							}
 						}
 					} else {
@@ -598,6 +653,8 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			isImg := ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".gif" || ext == ".webp" || ext == ".bmp" || ext == ".ico" || ext == ".svg" || ext == ".tiff" || ext == ".tif"
 			if isImg {
 				if b, err := os.ReadFile(filePath); err == nil && len(b) > 0 {
+					rawImgBytes = b
+					rawImgExt = ext
 					compBytes, mime := CompressImageAttachment(b, ext)
 					if len(compBytes) > 0 && len(compBytes) <= MaxInlineImageBytes {
 						b64 := base64.StdEncoding.EncodeToString(compBytes)
@@ -620,10 +677,6 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			}
 			pMap["media_name"] = fileName
 		}
-		payloadText := body
-		if b, err := json.Marshal(pMap); err == nil {
-			payloadText = string(b)
-		}
 
 		tags := [][]string{{"p", targetPK}, {"nick", myNick}, {"chat_thread", targetPK}}
 		if strings.TrimSpace(subj) != "" {
@@ -631,9 +684,6 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 		}
 		if len(imageTag) > 0 {
 			tags = append(tags, imageTag)
-		}
-		if len(mediaTags) > 0 {
-			tags = append(tags, mediaTags...)
 		}
 		hasReplyETag := false
 		for _, et := range extraTags {
@@ -653,19 +703,92 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 		c.mu.RUnlock()
 		isGiftWrap := true
 
-		if isEphemeral || isGiftWrap {
-			if len(c.PQEncKeyBytes) > 0 {
-				tags = append(tags, []string{"pq_ek", hex.EncodeToString(c.PQEncKeyBytes)})
-			}
-			tags = append(tags, []string{"caps", "ratchet_v1"})
-		}
-
 		peerPQKey, hasPQ := c.GetPeerPQKey(targetPK)
 		isPQC := hasPQ && len(peerPQKey) == crypto.PQEncapsulationKeySize768
 		peerPQ2Alg, peerPQ2Key, _ := c.GetPeerPQ2Key(targetPK)
+		hasPQ2 := isPQC && len(peerPQ2Key) > 0 && crypto.IsSupportedPQ2Alg(peerPQ2Alg)
 
 		// Double Ratchet: check if established session or capability confirmed, only under Gift Wrap / Ephemeral envelope
 		useRatchet := (isEphemeral || isGiftWrap) && c.RatchetMgr != nil && (c.RatchetMgr.HasActiveSession(targetPK) || c.RatchetMgr.IsPeerSupported(targetPK))
+
+		if isEphemeral || isGiftWrap {
+			tags = append(tags, []string{"caps", "ratchet_v1"})
+		}
+
+		// Build full rumor tags (including mediaTags and PQC key advertisements) first,
+		// then enforce the < 15 KiB Gift Wrap wire budget for DM image/preview envelopes
+		// so even triple-hybrid (ML-KEM-768 + HQC-128) + Double Ratchet DMs clear 16 KiB DPI walls.
+		fullTags := append([][]string{}, tags...)
+		if len(mediaTags) > 0 {
+			fullTags = append(fullTags, mediaTags...)
+		}
+		if (isEphemeral || isGiftWrap) && len(c.PQEncKeyBytes) > 0 {
+			fullTags = append(fullTags, []string{"pq_ek", hex.EncodeToString(c.PQEncKeyBytes)})
+		}
+		if (isEphemeral || isGiftWrap) && len(c.PQ2EncKeyBytes) > 0 && c.PQ2Alg != "" {
+			fullTags = append(fullTags, []string{"pq2_ek", c.PQ2Alg, crypto.EncodePQ2Base64(c.PQ2EncKeyBytes)})
+		}
+
+		payloadBytes, _ := json.Marshal(pMap)
+		fullTagsJSON, _ := json.Marshal(fullTags)
+		chosenTags := fullTags
+
+		if dataURI != "" && estimateGiftWrapWireBytes(len(payloadBytes), len(fullTagsJSON), useRatchet, isPQC, hasPQ2, isEphemeral) >= MaxGiftWrapWireBytes {
+			// Compact rumor tags: omit bulky static pq_ek/pq2_ek (~5.3 KiB, already exchanged via Kind 0 / text DMs)
+			// and avoid duplicating mediaTags outside pMap (pMap["media_url"] / pMap["media_tags"] already carry them).
+			compactTags := append([][]string{}, tags...)
+			if useRatchet {
+				compactTags = append(compactTags, []string{"ratchet", "1"})
+			}
+			compactTagsJSON, _ := json.Marshal(compactTags)
+			maxPayload := maxPayloadBytesForGiftWrap(len(compactTagsJSON), useRatchet, isPQC, hasPQ2, isEphemeral)
+
+			// Remove the speculative ratchet tag before real encryption adds it below.
+			chosenTags = append([][]string{}, tags...)
+
+			if maxPayload > 0 && len(payloadBytes) > maxPayload {
+				// If media_url is present and pMap is tight, avoid duplicating the full URL inside pMap["media_tags"]
+				// (parseMediaAttachment already parses url, x, m, size, name directly from pMap["media_url"]).
+				if len(mediaTags) > 0 {
+					delete(pMap, "media_tags")
+					payloadBytes, _ = json.Marshal(pMap)
+				}
+				if len(payloadBytes) > maxPayload && len(rawImgBytes) > 0 {
+					// Measure base pMap overhead without image_data to calculate exact raw JPEG preview budget.
+					savedDataURI := pMap["image_data"]
+					delete(pMap, "image_data")
+					baseBytes, _ := json.Marshal(pMap)
+					pMap["image_data"] = savedDataURI
+
+					// Account for `"image_data":"data:image/jpeg;base64,..."` overhead (~42 bytes) + 4/3 base64 expansion.
+					availB64 := maxPayload - len(baseBytes) - 48
+					rawBudget := (availB64 * 3) / 4
+					if rawBudget > MaxInlineImageBytes {
+						rawBudget = MaxInlineImageBytes
+					}
+					if rawBudget >= 256 {
+						if shrunk, shrunkMime := CompressImageAttachmentToBudget(rawImgBytes, rawImgExt, rawBudget); len(shrunk) > 0 && len(shrunk) <= rawBudget {
+							dataURI = fmt.Sprintf("data:%s;base64,%s", shrunkMime, base64.StdEncoding.EncodeToString(shrunk))
+							pMap["image_data"] = dataURI
+							payloadBytes, _ = json.Marshal(pMap)
+						}
+					}
+					// If still over budget and Stage 2 media_url already carries the full image, omit inline preview as last resort.
+					if len(payloadBytes) > maxPayload && len(mediaTags) > 0 {
+						delete(pMap, "image_data")
+						dataURI = ""
+						payloadBytes, _ = json.Marshal(pMap)
+					}
+				}
+			}
+		}
+
+		payloadText := body
+		if len(payloadBytes) > 0 {
+			payloadText = string(payloadBytes)
+		}
+
+		tags = chosenTags
 		rumorPayload := payloadText
 		if useRatchet {
 			_ = c.WithPrivKey(func(priv []byte) error {
@@ -685,15 +808,9 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			})
 		}
 
-		// Always advertise static pq2_ek in rumor tags (alongside pq_ek) so peers cache our
-		// static HQC-128 key for NIP-59 outer GiftWrap and SecretGroup invites even when an
-		// existing v1 ratchet session upgrades in place.
-		if (isEphemeral || isGiftWrap) && len(c.PQ2EncKeyBytes) > 0 && c.PQ2Alg != "" {
-			tags = append(tags, []string{"pq2_ek", c.PQ2Alg, crypto.EncodePQ2Base64(c.PQ2EncKeyBytes)})
-		}
-
 		var sentMsgID string
 		var sentMsgTags [][]string
+		var persistentEv *models.Event
 
 		if isEphemeral {
 			// EPHEMERAL DM: Combines NIP-59 Gift Wrap (for metadata hiding) with NIP-40 auto-expiration (5 min TTL)
@@ -706,6 +823,9 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 
 			localSentID := fmt.Sprintf("eph_sent_%d", time.Now().UnixNano())
 			sentTags := append([][]string{{"wrap", "true"}, {"ephemeral", "true"}}, tags...)
+			if len(mediaTags) > 0 {
+				sentTags = append(sentTags, mediaTags...)
+			}
 			if isPQC {
 				sentTags = append(sentTags, []string{"pq", "1"})
 			}
@@ -713,32 +833,45 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 				sentTags = append(sentTags, []string{"ratchet", "1"})
 			}
 
-			_ = c.WithPrivKey(func(priv []byte) error {
+			var wrapErr error
+			privErr := c.WithPrivKey(func(priv []byte) error {
 				if isPQC {
 					// 1. Post-Quantum Standard Kind 1059 Gift Wrap with NIP-40 expiration tag (reliable delivery window)
-					if gwStandard, err := crypto.WrapGiftPQ2WithOuterTags(priv, targetPKBytes, peerPQKey, peerPQ2Alg, peerPQ2Key, models.KIND_RUMOR, models.KIND_GIFT_WRAP, rumorPayload, ephTags, outerExpTags); err == nil {
-						c.RegisterPendingEvent(gwStandard, localSentID)
-						c.BroadcastEvent(gwStandard)
+					gwStandard, err := crypto.WrapGiftPQ2WithOuterTags(priv, targetPKBytes, peerPQKey, peerPQ2Alg, peerPQ2Key, models.KIND_RUMOR, models.KIND_GIFT_WRAP, rumorPayload, ephTags, outerExpTags)
+					if err != nil {
+						wrapErr = err
+						return err
 					}
-					// 2. Post-Quantum Ephemeral Kind 20004 Gift Wrap for instant push across all relays (including standby gvoice_ subs)
+					persistentEv = gwStandard
+					c.RegisterPendingEvent(gwStandard, localSentID)
+					c.BroadcastEvent(gwStandard)
+					// 2. Post-Quantum Ephemeral Kind 20004 Gift Wrap for instant push across all relays (never registered for durable OK)
 					if gwLive, err := crypto.WrapGiftPQ2WithOuterTags(priv, targetPKBytes, peerPQKey, peerPQ2Alg, peerPQ2Key, models.KIND_RUMOR, models.KIND_EPHEMERAL_DM, rumorPayload, ephTags, outerExpTags); err == nil {
-						c.RegisterPendingEvent(gwLive, localSentID)
 						c.BroadcastRelayOnly(gwLive)
 					}
 				} else {
 					// 1. Standard Kind 1059 Gift Wrap with NIP-40 expiration tag (reliable delivery window)
-					if gwStandard, err := crypto.WrapGiftWithOuterTags(priv, targetPKBytes, models.KIND_RUMOR, models.KIND_GIFT_WRAP, rumorPayload, ephTags, outerExpTags); err == nil {
-						c.RegisterPendingEvent(gwStandard, localSentID)
-						c.BroadcastEvent(gwStandard)
+					gwStandard, err := crypto.WrapGiftWithOuterTags(priv, targetPKBytes, models.KIND_RUMOR, models.KIND_GIFT_WRAP, rumorPayload, ephTags, outerExpTags)
+					if err != nil {
+						wrapErr = err
+						return err
 					}
-					// 2. Ephemeral Kind 20004 Gift Wrap for instant push across all relays (including standby gvoice_ subs)
+					persistentEv = gwStandard
+					c.RegisterPendingEvent(gwStandard, localSentID)
+					c.BroadcastEvent(gwStandard)
+					// 2. Ephemeral Kind 20004 Gift Wrap for instant push across all relays (never registered for durable OK)
 					if gwLive, err := crypto.WrapGiftWithOuterTags(priv, targetPKBytes, models.KIND_RUMOR, models.KIND_EPHEMERAL_DM, rumorPayload, ephTags, outerExpTags); err == nil {
-						c.RegisterPendingEvent(gwLive, localSentID)
 						c.BroadcastRelayOnly(gwLive)
 					}
 				}
 				return nil
 			})
+			if wrapErr != nil {
+				return false, fmt.Sprintf("NIP-59 ephemeral wrap error: %v", wrapErr)
+			}
+			if privErr != nil || persistentEv == nil {
+				return false, fmt.Sprintf("NIP-59 ephemeral wrap error: %v", privErr)
+			}
 
 			sentMsgID = localSentID
 			sentMsgTags = sentTags
@@ -746,7 +879,7 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			var giftWrapEv *models.Event
 			var giftWrapLive *models.Event
 			var err error
-			_ = c.WithPrivKey(func(priv []byte) error {
+			privErr := c.WithPrivKey(func(priv []byte) error {
 				if isPQC {
 					giftWrapEv, err = crypto.WrapGiftPQ2(priv, targetPKBytes, peerPQKey, peerPQ2Alg, peerPQ2Key, models.KIND_RUMOR, rumorPayload, tags)
 					giftWrapLive, _ = crypto.WrapGiftPQ2WithOuterKind(priv, targetPKBytes, peerPQKey, peerPQ2Alg, peerPQ2Key, models.KIND_RUMOR, models.KIND_EPHEMERAL_DM, rumorPayload, tags)
@@ -759,9 +892,15 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			if err != nil {
 				return false, fmt.Sprintf("NIP-59 wrap error: %v", err)
 			}
+			if privErr != nil || giftWrapEv == nil {
+				return false, fmt.Sprintf("NIP-59 wrap error: %v", privErr)
+			}
 
 			// Store sent message locally in our chat thread as well so we see what we sent
 			sentTags := append([][]string{{"wrap", "true"}}, tags...)
+			if len(mediaTags) > 0 {
+				sentTags = append(sentTags, mediaTags...)
+			}
 			if isPQC {
 				sentTags = append(sentTags, []string{"pq", "1"})
 			}
@@ -769,14 +908,15 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 				sentTags = append(sentTags, []string{"ratchet", "1"})
 			}
 
+			persistentEv = giftWrapEv
 			c.RegisterPendingEvent(giftWrapEv, giftWrapEv.ID)
 			c.BroadcastEvent(giftWrapEv)
 
 			// Also broadcast real-time Kind 20004 Gift Wrap envelope carrying the identical inner Rumor:
 			// All relays (including standby relays and WoT-restricted relays that reject Kind 1059)
 			// maintain active gvoice_ subscriptions for Kind 20004 and forward it in <100ms.
+			// Never register Kind 20004 in outboxPendingEvents so ephemeral-only ACKs cannot mark durable "sent".
 			if giftWrapLive != nil {
-				c.RegisterPendingEvent(giftWrapLive, giftWrapEv.ID)
 				c.BroadcastRelayOnly(giftWrapLive)
 			}
 
@@ -784,12 +924,16 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			sentMsgTags = sentTags
 		}
 
-		// Brief non-blocking check (50ms) for instant local confirmation
-		c.WaitForConfirmation(sentMsgID, 50*time.Millisecond)
-
-		st := "sent"
-		if c.GetConnectedRelaysCount() == 0 {
-			st = "pending"
+		// Wait up to 300ms for a genuine persistent relay OK:true confirmation before marking "sent".
+		// If unconfirmed (relays offline, stalled at 16 KiB, or rejected), record "pending" honestly
+		// (or "failed" if already purged as invalid) and let MarkMessageSent transition to "sent" once
+		// a persistent OK:true arrives.
+		confirmed := c.WaitForConfirmation(sentMsgID, 300*time.Millisecond)
+		st := "pending"
+		if confirmed {
+			st = "sent"
+		} else if c.IsEventFailed(sentMsgID) {
+			st = "failed"
 		}
 		var imgAtt map[string]interface{}
 		if filePath != "" {
@@ -821,6 +965,13 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			}
 		}
 
+		var rawEvJSON string
+		if persistentEv != nil {
+			if b, err := json.Marshal(persistentEv); err == nil {
+				rawEvJSON = string(b)
+			}
+		}
+
 		sentMsgObj := &models.Message{
 			ID:              sentMsgID,
 			Type:            "🔒 NETMAIL (E2E)",
@@ -837,6 +988,8 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 			Tags:            sentMsgTags,
 			Status:          st,
 			ImageAttachment: imgAtt,
+			MediaAttachment: parseMediaAttachment(sentMsgTags, pMap),
+			RawEventJSON:    rawEvJSON,
 		}
 
 		c.mu.Lock()
@@ -844,6 +997,12 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 		c.mu.Unlock()
 
 		c.InsertMessageIntoArea(sentMsgObj, "NETMAIL")
+
+		// Close any tiny race where MarkMessageSent fired between WaitForConfirmation returning
+		// and sentMsgObj being inserted into ChatThreads / SQLite.
+		if st == "pending" && c.IsEventConfirmed(sentMsgID) {
+			c.MarkMessageSent(sentMsgID)
+		}
 
 		if filePath != "" {
 			absF, _ := filepath.Abs(filePath)
@@ -1011,8 +1170,11 @@ func (c *NostrClient) PostMessageWithOptions(to, subj, body string, isPrivate bo
 	}
 
 	c.BroadcastEvent(ev)
-	c.WaitForConfirmation(ev.ID, 50*time.Millisecond)
+	confirmed := c.WaitForConfirmation(ev.ID, 300*time.Millisecond)
 	c.HandleIncomingEvent(ev)
+	if confirmed || c.IsEventConfirmed(ev.ID) {
+		c.MarkMessageSent(ev.ID)
+	}
 
 	if filePath != "" {
 		absF, _ := filepath.Abs(filePath)
@@ -1341,7 +1503,7 @@ func parseMediaAttachment(tags [][]string, pData map[string]interface{}) *models
 					tagType := strings.ToLower(t0)
 					switch tagType {
 					case "url":
-						if rawURL == "" && (strings.HasPrefix(t1, "http://") || strings.HasPrefix(t1, "https://")) {
+						if rawURL == "" && (strings.HasPrefix(t1, "http://") || strings.HasPrefix(t1, "https://") || media.IsNostrMediaURL(t1)) {
 							rawURL = t1
 						}
 					case "m":
@@ -1366,31 +1528,29 @@ func parseMediaAttachment(tags [][]string, pData map[string]interface{}) *models
 		}
 	}
 
-	if tags != nil {
-		for _, t := range tags {
-			if len(t) >= 2 {
-				tagType := strings.ToLower(t[0])
-				switch tagType {
-				case "url":
-					if rawURL == "" && (strings.HasPrefix(t[1], "http://") || strings.HasPrefix(t[1], "https://")) {
-						rawURL = t[1]
-					}
-				case "m":
-					if mime == "" {
-						mime = t[1]
-					}
-				case "x":
-					if sha == "" {
-						sha = t[1]
-					}
-				case "size":
-					if fSize == 0 {
-						fmt.Sscanf(t[1], "%d", &fSize)
-					}
-				case "name":
-					if fName == "" {
-						fName = t[1]
-					}
+	for _, t := range tags {
+		if len(t) >= 2 {
+			tagType := strings.ToLower(t[0])
+			switch tagType {
+			case "url":
+				if rawURL == "" && (strings.HasPrefix(t[1], "http://") || strings.HasPrefix(t[1], "https://") || media.IsNostrMediaURL(t[1])) {
+					rawURL = t[1]
+				}
+			case "m":
+				if mime == "" {
+					mime = t[1]
+				}
+			case "x":
+				if sha == "" {
+					sha = t[1]
+				}
+			case "size":
+				if fSize == 0 {
+					fmt.Sscanf(t[1], "%d", &fSize)
+				}
+			case "name":
+				if fName == "" {
+					fName = t[1]
 				}
 			}
 		}
@@ -1410,7 +1570,14 @@ func parseMediaAttachment(tags [][]string, pData map[string]interface{}) *models
 		downloadURL = rawURL[:idx]
 		frag := rawURL[idx+1:]
 		if vals, err := url.ParseQuery(frag); err == nil {
-			if vals.Get("v") == "2" || (vals.Get("k2") != "" && vals.Get("n2") != "") {
+			if vals.Get("v") == "3" || (vals.Get("k3") != "" && vals.Get("n3") != "") {
+				version = media.MediaVersionV3
+				keyHex = vals.Get("k3")
+				nonceHex = vals.Get("n3")
+				if bsStr := vals.Get("bs"); bsStr != "" {
+					fmt.Sscanf(bsStr, "%d", &chunkSize)
+				}
+			} else if vals.Get("v") == "2" || (vals.Get("k2") != "" && vals.Get("n2") != "") {
 				version = media.MediaVersionV2
 				keyHex = vals.Get("k2")
 				nonceHex = vals.Get("n2")
@@ -1587,7 +1754,7 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 
 	isStrictSecret := c.TorMgr != nil && c.TorMgr.IsStrictTorOnly()
 	effectiveAllowDirect := allowDirect && !isStrictSecret
-	isTorRunning := c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability())
+	isTorRunning := c.TorMgr != nil && c.TorMgr.CheckTorAvailability()
 	isNostrRelayMedia := media.IsNostrMediaURL(mediaURL)
 
 	statusPrefix := "🧅 Downloading via Tor..."
@@ -1746,6 +1913,30 @@ func (c *NostrClient) DownloadAndDecryptMediaWithConfirm(mediaURL string, allowD
 	if isNostrRelayMedia {
 		tmpDecPath, ref, err := c.DownloadRelayMediaToFile(ctx, mediaURL, onProg)
 		if err != nil {
+			return reportDownloadErr(err)
+		}
+		defer os.Remove(tmpDecPath)
+
+		fileName = resolveOutFileName(ref)
+		procRes, procErr := media.ProcessIncomingAttachmentFile(tmpDecPath, downloadDir, fileName, csCfg, tier, false)
+		if procErr != nil {
+			return "", fmt.Errorf("blocked by content security policy: %w", procErr)
+		}
+		targetPath = procRes.SavedPath
+		fileName = procRes.FileName
+		finalFileSize = procRes.FileSize
+	} else if parsedRef != nil && parsedRef.Version == media.MediaVersionV3 {
+		tmpDecPath, ref, err := media.DownloadAndDecryptMediaV3ToFile(ctx, c.TorMgr, mediaURL, dlOpts, onProg)
+		if err != nil && isBlossomNetworkError(err) && effectiveAllowDirect && c.TorMgr != nil && (c.TorMgr.IsTorRunning || c.TorMgr.CheckTorAvailability()) {
+			c.SetStatus("🧅 Blossom direct download failed — retrying via Tor...")
+			torCtx, torCancel := context.WithTimeout(tor.WithAllowDirectFallback(context.Background(), false), dlTimeout)
+			tmpDecPath, ref, err = media.DownloadAndDecryptMediaV3ToFile(torCtx, c.TorMgr, mediaURL, dlOpts, onProg)
+			torCancel()
+		}
+		if err != nil {
+			if isBlossomNetworkError(err) {
+				err = fmt.Errorf("%w: %v", media.ErrBlossomBlocked, err)
+			}
 			return reportDownloadErr(err)
 		}
 		defer os.Remove(tmpDecPath)

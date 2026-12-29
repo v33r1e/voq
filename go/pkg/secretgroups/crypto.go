@@ -312,6 +312,12 @@ func ComputeGroupEnvelopeSigDigest(env *EncryptedGroupEnvelope, generation int, 
 		writeLenPrefixedStr(h, env.BurnMedia.CiphertextSHA256)
 		writeLenPrefixedStr(h, env.BurnMedia.CipherURL)
 	}
+	// Tag byte 4: strictly conditional on non-empty MediaURL so legacy envelopes without MediaURL
+	// produce a 100% byte-identical canonical signature digest.
+	if env.File != nil && strings.TrimSpace(env.File.MediaURL) != "" {
+		_, _ = h.Write([]byte{4})
+		writeLenPrefixedStr(h, strings.TrimSpace(env.File.MediaURL))
+	}
 	return h.Sum(nil)
 }
 
