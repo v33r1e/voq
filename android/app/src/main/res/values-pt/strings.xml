@@ -622,6 +622,7 @@ Seja o primeiro a conversar!</string>
     <string name="update_install_short">Instalar</string>
     <string name="update_later_btn">Mais tarde</string>
     <string name="update_up_to_date">✓ Seu aplicativo está atualizado!</string>
+    <string name="update_managed_by_store">As atualizações são gerenciadas pela sua loja de aplicativos.</string>
     <string name="update_downloading">Baixando: %1$d%%</string>
     <string name="update_starting_download">Iniciando download...</string>
     <string name="update_verifying">Verificando assinaturas e somas de verificação...</string>

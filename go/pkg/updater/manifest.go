@@ -29,9 +29,9 @@ const (
 
 var (
 	// CurrentAppVersionCode is the running application build number.
-	CurrentAppVersionCode = 89
+	CurrentAppVersionCode = 90
 	// CurrentAppVersionName is the human-readable version string.
-	CurrentAppVersionName = "1.0.89"
+	CurrentAppVersionName = "1.0.90"
 	versionMu             sync.RWMutex
 )
 

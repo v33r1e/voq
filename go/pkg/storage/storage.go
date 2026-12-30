@@ -1214,16 +1214,13 @@ func getBaseDataDir() string {
 
 	// 3. Check HOME environment variable if it points to an app directory
 	if home := os.Getenv("HOME"); home != "" && home != "/" && filepath.IsAbs(home) {
-		if strings.Contains(home, "org.nostr.golded") {
+		if isAndroidAppHome(home) {
 			return home
 		}
 	}
 
 	// 4. Check known Android package directories if on Android / Linux
-	for _, androidDir := range []string{
-		"/data/user/0/org.nostr.golded/files",
-		"/data/data/org.nostr.golded/files",
-	} {
+	for _, androidDir := range androidKnownDataDirs() {
 		if fi, err := os.Stat(androidDir); err == nil && fi.IsDir() {
 			return androidDir
 		}
@@ -1349,16 +1346,7 @@ func GetAllSearchBases() []string {
 		return res
 	}
 
-	for _, cand := range []string{
-		"/storage/emulated/0/Android/data/org.nostr.golded/files",
-		"/data/data/org.nostr.golded",
-		"/data/data/org.nostr.golded/files",
-		"/data/data/org.nostr.golded/databases",
-		"/data/user/0/org.nostr.golded",
-		"/data/user/0/org.nostr.golded/files",
-		"/data/user/0/org.nostr.golded/databases",
-		".", "..", "go",
-	} {
+	for _, cand := range androidSearchBaseCandidates() {
 		addBase(cand)
 	}
 
@@ -1371,6 +1359,32 @@ func GetAllSearchBases() []string {
 	res := make([]string, len(searchBases))
 	copy(res, searchBases)
 	return res
+}
+
+const androidApplicationID = "io.github.v33r1e.voq"
+
+func isAndroidAppHome(home string) bool {
+	return strings.Contains(home, androidApplicationID)
+}
+
+func androidKnownDataDirs() []string {
+	return []string{
+		"/data/user/0/" + androidApplicationID + "/files",
+		"/data/data/" + androidApplicationID + "/files",
+	}
+}
+
+func androidSearchBaseCandidates() []string {
+	return []string{
+		"/storage/emulated/0/Android/data/" + androidApplicationID + "/files",
+		"/data/data/" + androidApplicationID,
+		"/data/data/" + androidApplicationID + "/files",
+		"/data/data/" + androidApplicationID + "/databases",
+		"/data/user/0/" + androidApplicationID,
+		"/data/user/0/" + androidApplicationID + "/files",
+		"/data/user/0/" + androidApplicationID + "/databases",
+		".", "..", "go",
+	}
 }
 
 // ResetStorageGlobals resets in-memory caches, search bases, and BaseDataDir for clean test sandboxes.

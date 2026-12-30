@@ -1,0 +1,28 @@
+VOQ (Voice Over Quantum) es un mensajero libre y sin servidores, cliente de llamadas de voz y video ASCII, y BBS estilo FidoNet construido sobre Nostr y Tor.
+
+Sin número de teléfono, sin correo electrónico, sin servidores centrales y sin telemetría. Tu identidad criptográfica vive únicamente en tu dispositivo.
+
+CRIPTOGRAFÍA POSCUÁNTICA
+• Intercambio de claves triple híbrido: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.
+• Secreto hacia adelante por mensaje con Double Ratchet sobre NIP-44 y protección de metadatos NIP-59 Gift Wrap.
+• Base de datos local cifrada (SQLite3MC / SQLCipher + Argon2id) y archivos efímeros (Burn-After-Read).
+
+LLAMADAS DE VOZ Y VIDEO ESTILO MATRIX
+• Audio Opus HD para llamadas cifradas de banda ancha con gran claridad.
+• Modo Codec2 de tasa ultrabaja (1,2 kbps) diseñado para funcionar con fluidez sobre Tor y redes débiles.
+• Distorsionador DSP de voz integrado (enmascaramiento de tono y formantes).
+• Videollamadas E2E en formato ASCII estilo Matrix en tiempo real con consumo mínimo de ancho de banda.
+
+MODOS DE PRIVACIDAD Y TRANSPORTE
+• Clearnet: conexión directa a relays públicos de Nostr.
+• Standard: enrutamiento automático por Tor cuando está disponible.
+• Secret (fail-closed): estrictamente solo Tor con relleno de tráfico y tráfico señuelo, sin salida a clearnet.
+
+COMUNIDADES Y REDES OVERLAY
+• Conferencias eco BBS descentralizadas estilo FidoNet con hilos de conversación.
+• Grupos secretos por invitación con cifrado E2E grupal.
+• Redes overlay privadas y aisladas con clave compartida.
+
+100 % SOFTWARE LIBRE
+Licencia GNU GPLv3. Clientes multiplataforma para Android, Linux, macOS y Windows.
+Código fuente: https://github.com/v33r1e/voq

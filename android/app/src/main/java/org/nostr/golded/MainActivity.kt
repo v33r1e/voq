@@ -65,6 +65,7 @@ import org.nostr.golded.ui.components.TopNetworkBar
 import org.nostr.golded.ui.components.TopUpdateBanner
 import org.nostr.golded.ui.components.NetworkPickerDialog
 import org.nostr.golded.ui.screens.*
+import org.nostr.golded.updater.PlatformApkInstaller
 import org.nostr.golded.viewmodel.AreaModel
 import org.nostr.golded.viewmodel.MainViewModel
 import androidx.core.content.FileProvider
@@ -784,7 +785,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         (cleanCur.isNotBlank() && cleanUpd.isNotBlank() && cleanCur == cleanUpd)
                     )
                     val isDownloadingUpdate = uiState.updateDownloadProgress >= 0
-                    val showTopBanner = (activeUpdate != null && activeUpdate.hasUpdate && !isSameOrOlderActive) || isDownloadingUpdate
+                    val showTopBanner = BuildConfig.SELF_UPDATER_ENABLED && PlatformApkInstaller.isSupported &&
+                        ((activeUpdate != null && activeUpdate.hasUpdate && !isSameOrOlderActive) || isDownloadingUpdate)
                     if (showTopBanner) {
                         val bannerInfo = activeUpdate?.takeIf { it.hasUpdate || isDownloadingUpdate }
                             ?: org.nostr.golded.viewmodel.AppUpdateInfo(
@@ -3060,7 +3062,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 (cleanCurUpd.isNotBlank() && cleanUpdName.isNotBlank() && cleanCurUpd == cleanUpdName)
                             )
                             val hasInstallError = uiState.updateDownloadProgress < 0 && !uiState.updateDownloadStatus.isNullOrBlank()
-                            if (upd != null && upd.hasUpdate && !isSameOrOlderUpd && ((upd.updateVersionCode > upd.dismissedVersion && upd.updateVersionCode != suppressedUpdateDialogVersion) || showUpdateModalDialog || hasInstallError)) {
+                            if (BuildConfig.SELF_UPDATER_ENABLED && PlatformApkInstaller.isSupported && upd != null && upd.hasUpdate && !isSameOrOlderUpd && ((upd.updateVersionCode > upd.dismissedVersion && upd.updateVersionCode != suppressedUpdateDialogVersion) || showUpdateModalDialog || hasInstallError)) {
                                 androidx.compose.ui.window.Dialog(
                                     onDismissRequest = {
                                         suppressedUpdateDialogVersion = upd.updateVersionCode
@@ -3305,10 +3307,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             var showInstallPermPrompt by remember {
                                 val prefs = getSharedPreferences("golded_updates", Context.MODE_PRIVATE)
                                 val alreadyAsked = prefs.getBoolean("asked_install_permission_on_launch", false)
-                                val needsPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()
+                                val needsPerm = BuildConfig.SELF_UPDATER_ENABLED &&
+                                    PlatformApkInstaller.isSupported &&
+                                    !PlatformApkInstaller.canRequestPackageInstalls(this@MainActivity)
                                 mutableStateOf(needsPerm && !alreadyAsked)
                             }
-                            if (showInstallPermPrompt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            if (showInstallPermPrompt && BuildConfig.SELF_UPDATER_ENABLED && PlatformApkInstaller.isSupported) {
                                 androidx.compose.ui.window.Dialog(
                                     onDismissRequest = {
                                         getSharedPreferences("golded_updates", Context.MODE_PRIVATE)
@@ -3367,13 +3371,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                                         getSharedPreferences("golded_updates", Context.MODE_PRIVATE)
                                                             .edit().putBoolean("asked_install_permission_on_launch", true).apply()
                                                         showInstallPermPrompt = false
-                                                        try {
-                                                            startActivity(
-                                                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                                                                    data = Uri.parse("package:$packageName")
-                                                                }
-                                                            )
-                                                        } catch (_: Throwable) {}
+                                                        PlatformApkInstaller.openUnknownAppSourcesSettings(this@MainActivity)
                                                     },
                                                     colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                                                     shape = RoundedCornerShape(8.dp),
@@ -3421,13 +3419,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private fun checkPendingUpdateInstallation() {
+        if (!BuildConfig.SELF_UPDATER_ENABLED || !PlatformApkInstaller.isSupported) {
+            return
+        }
         val prefs = getSharedPreferences("golded_updates", Context.MODE_PRIVATE)
         val isWaitingPermission = prefs.getBoolean("waiting_for_install_permission", false)
         val isWaitingForeground = prefs.getBoolean("waiting_for_foreground_install", false)
         if (!isWaitingPermission && !isWaitingForeground) {
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+        if (!PlatformApkInstaller.canRequestPackageInstalls(this)) {
             if (isWaitingPermission) {
                 viewModel.onInstallPermissionCheckFailed(this)
             } else {
@@ -3438,10 +3439,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     .apply()
                 viewModel.onInstallPermissionCheckFailed(this)
                 if (!staged.isNullOrBlank()) {
-                    val manageIntent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = android.net.Uri.parse("package:$packageName")
-                    }
-                    startActivity(manageIntent)
+                    PlatformApkInstaller.openUnknownAppSourcesSettings(this)
                 }
             }
             return
@@ -3518,7 +3516,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
             when (action) {
                 org.nostr.golded.viewmodel.MainViewModel.ACTION_START_UPDATE_INSTALL -> {
-                    viewModel.downloadAndInstallUpdate(this)
+                    if (BuildConfig.SELF_UPDATER_ENABLED && PlatformApkInstaller.isSupported) {
+                        viewModel.downloadAndInstallUpdate(this)
+                    }
                     return
                 }
                 org.nostr.golded.viewmodel.MainViewModel.ACTION_DISMISS_UPDATE -> {

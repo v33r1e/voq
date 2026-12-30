@@ -622,6 +622,7 @@
     <string name="update_install_short">نصب</string>
     <string name="update_later_btn">بعداً</string>
     <string name="update_up_to_date">✓ برنامه شما به‌روز است!</string>
+    <string name="update_managed_by_store">به‌روزرسانی‌ها از طریق فروشگاه برنامه شما مدیریت می‌شوند.</string>
     <string name="update_downloading">در حال دانلود: %1$d%%</string>
     <string name="update_starting_download">شروع دانلود...</string>
     <string name="update_verifying">بررسی امضاها و کدهای اعتبارسنجی...</string>

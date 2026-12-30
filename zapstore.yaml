@@ -1,0 +1,42 @@
+# Zapstore Publishing Manifest (https://zapstore.dev)
+# Publishes VOQ (io.github.v33r1e.voq) release metadata via Nostr relays.
+name: VOQ
+identifier: io.github.v33r1e.voq
+summary: "PQC Nostr/Tor messenger: Opus/Codec2 voice, Matrix-style ASCII video & BBS"
+description: |
+  VOQ (Voice Over Quantum) is an open-source, serverless messenger, voice &
+  ASCII video call client, and FidoNet-style BBS built on Nostr and Tor.
+
+  - Triple-hybrid Post-Quantum Cryptography: X25519 + ML-KEM-1024 + Classic McEliece 348864
+  - Forward secrecy per message via Double Ratchet over NIP-44 & NIP-59 Gift Wrap
+  - Opus HD broadband voice + Codec2 (1.2 kbps) ultra-low-bitrate mode for Tor
+  - Built-in DSP voice scrambler & Matrix-style E2E ASCII video calls
+  - Fail-closed Tor-only Secret mode with cover traffic & traffic padding
+  - FidoNet-style BBS echo conferences, Secret Groups & private overlay networks
+  - Zero phone numbers, zero email, zero central servers, zero telemetry (GNU GPLv3)
+
+repository: https://github.com/v33r1e/voq
+homepage: https://v33r1e.github.io/voq
+license: GPL-3.0-or-later
+
+tags:
+  - nostr
+  - messenger
+  - privacy
+  - tor
+  - post-quantum
+  - voice
+  - video
+  - bbs
+  - foss
+
+icon: fastlane/metadata/android/en-US/images/icon.png
+images:
+  - fastlane/metadata/android/en-US/images/phoneScreenshots/1_chat_pqc.png
+  - fastlane/metadata/android/en-US/images/phoneScreenshots/2_voice_matrix_video.png
+  - fastlane/metadata/android/en-US/images/phoneScreenshots/3_tor_secret_mode.png
+  - fastlane/metadata/android/en-US/images/phoneScreenshots/4_bbs_echo_conferences.png
+
+release_source: https://github.com/v33r1e/voq/releases
+assets:
+  - ^voq\.apk$

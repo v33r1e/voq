@@ -5,7 +5,7 @@
     <key>CFBundleExecutable</key>
     <string>voq</string>
     <key>CFBundleIdentifier</key>
-    <string>org.nostr.golded</string>
+    <string>io.github.v33r1e.voq</string>
     <key>CFBundleName</key>
     <string>VOQ</string>
     <key>CFBundleDisplayName</key>
@@ -22,7 +22,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>org.nostr.golded.voq</string>
+            <string>io.github.v33r1e.voq</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>voq</string>

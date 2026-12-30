@@ -1432,24 +1432,26 @@ fun SettingsScreen(
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
-                            val isCheckingUpdates = updateInfo?.isChecking == true
-                            Button(
-                                onClick = {
-                                    android.util.Log.i("NostrGoldED", "Update card: onCheckForUpdates button clicked")
-                                    onCheckForUpdates()
-                                },
-                                enabled = !isCheckingUpdates,
-                                colors = ButtonDefaults.buttonColors(containerColor = SurfaceCard),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary),
-                                shape = RoundedCornerShape(6.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = if (isCheckingUpdates) stringResource(R.string.update_checking) else stringResource(R.string.update_check),
-                                    fontSize = 11.sp,
-                                    color = GoldPrimary,
-                                    fontFamily = FontFamily.Monospace
-                                )
+                            if (BuildConfig.SELF_UPDATER_ENABLED) {
+                                val isCheckingUpdates = updateInfo?.isChecking == true
+                                Button(
+                                    onClick = {
+                                        android.util.Log.i("NostrGoldED", "Update card: onCheckForUpdates button clicked")
+                                        onCheckForUpdates()
+                                    },
+                                    enabled = !isCheckingUpdates,
+                                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceCard),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary),
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isCheckingUpdates) stringResource(R.string.update_checking) else stringResource(R.string.update_check),
+                                        fontSize = 11.sp,
+                                        color = GoldPrimary,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                         }
 
@@ -1461,7 +1463,15 @@ fun SettingsScreen(
                             fontFamily = FontFamily.Monospace
                         )
 
-                        if (updateInfo != null && updateInfo.hasUpdate) {
+                        if (!BuildConfig.SELF_UPDATER_ENABLED) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.update_managed_by_store),
+                                fontSize = 11.sp,
+                                color = TorGreen,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        } else if (updateInfo != null && updateInfo.hasUpdate) {
                             Spacer(modifier = Modifier.height(8.dp))
                             HorizontalDivider(color = SurfaceCardBorder, thickness = 1.dp)
                             Spacer(modifier = Modifier.height(8.dp))

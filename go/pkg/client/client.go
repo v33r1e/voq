@@ -1819,7 +1819,7 @@ func (c *NostrClient) buildTUISnapshotLocked() TUISnapshot {
 	}
 	snap.InboxPending = inboxCount
 
-	if c.LatestUpdateManifest != nil {
+	if models.IsSelfUpdaterEnabled() && c.LatestUpdateManifest != nil {
 		curCode, curName := updater.GetCurrentAppVersion()
 		if c.LatestUpdateManifest.IsNewerThan(curCode, curName) {
 			res := c.LatestUpdateManifest.Verify(curCode, clock.Unix(), nil)

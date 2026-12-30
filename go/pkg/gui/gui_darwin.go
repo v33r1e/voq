@@ -98,7 +98,7 @@ int startMacCameraC() {
         output.alwaysDiscardsLateVideoFrames = YES;
 
         if (!gMacCamQueue) {
-            gMacCamQueue = dispatch_queue_create("org.nostr.golded.maccam", DISPATCH_QUEUE_SERIAL);
+            gMacCamQueue = dispatch_queue_create("io.github.v33r1e.voq.maccam", DISPATCH_QUEUE_SERIAL);
         }
         MacASCIICamDelegate *del = [[MacASCIICamDelegate alloc] init];
         [output setSampleBufferDelegate:del queue:gMacCamQueue];

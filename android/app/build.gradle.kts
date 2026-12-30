@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.nostr.golded"
+        applicationId = "io.github.v33r1e.voq"
         minSdk = 26
         targetSdk = 34
-        versionCode = 89
-        versionName = "1.0.89"
+        versionCode = 90
+        versionName = "1.0.90"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,23 +24,53 @@ android {
         }
     }
 
-    flavorDimensions += "network"
+    flavorDimensions += listOf("network", "distribution")
     productFlavors {
         create("prod") {
             dimension = "network"
-            applicationId = "org.nostr.golded"
+            applicationId = "io.github.v33r1e.voq"
             buildConfigField("String", "BUILD_CHANNEL", "\"prod\"")
             manifestPlaceholders["appName"] = "VOQ"
         }
         create("devtest") {
             dimension = "network"
-            applicationId = "org.nostr.golded"
+            applicationId = "io.github.v33r1e.voq"
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
             buildConfigField("String", "BUILD_CHANNEL", "\"test\"")
             manifestPlaceholders["appName"] = "VOQ TEST"
         }
+        create("standard") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATER_ENABLED", "true")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATER_ENABLED", "false")
+        }
     }
+
+    val unsignedRelease = ((project.findProperty("UNSIGNED_RELEASE") as String?)
+        ?: System.getenv("ANDROID_UNSIGNED_RELEASE")
+        ?: "false").trim().let { it.equals("true", ignoreCase = true) || it == "1" }
+
+    val keystorePath = ((project.findProperty("KEYSTORE_FILE") as String?)
+        ?: System.getenv("ANDROID_KEYSTORE_FILE"))?.trim()?.takeIf { it.isNotEmpty() }
+    val keystoreFileObj = keystorePath?.let { file(it) }
+    val keystorePasswordVal = ((project.findProperty("KEYSTORE_PASSWORD") as String?)
+        ?: System.getenv("ANDROID_KEYSTORE_PASSWORD"))?.takeIf { it.isNotEmpty() }
+    val keyAliasVal = ((project.findProperty("KEY_ALIAS") as String?)
+        ?: System.getenv("ANDROID_KEY_ALIAS"))?.takeIf { it.isNotEmpty() }
+    val keyPasswordVal = ((project.findProperty("KEY_PASSWORD") as String?)
+        ?: System.getenv("ANDROID_KEY_PASSWORD"))?.takeIf { it.isNotEmpty() }
+        ?: keystorePasswordVal
+
+    val hasValidReleaseKeystore = !unsignedRelease &&
+        keystoreFileObj != null &&
+        keystoreFileObj.isFile &&
+        keystorePasswordVal != null &&
+        keyAliasVal != null &&
+        keyPasswordVal != null
 
     signingConfigs {
         getByName("debug") {
@@ -50,25 +80,11 @@ android {
             enableV4Signing = false
         }
         create("release") {
-            val keystoreFile = project.findProperty("KEYSTORE_FILE") as String?
-                ?: System.getenv("ANDROID_KEYSTORE_FILE")
-            if (keystoreFile != null && file(keystoreFile).exists()) {
-                storeFile = file(keystoreFile)
-                storePassword = (project.findProperty("KEYSTORE_PASSWORD") as String?)
-                    ?: System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
-                keyAlias = (project.findProperty("KEY_ALIAS") as String?)
-                    ?: System.getenv("ANDROID_KEY_ALIAS") ?: ""
-                keyPassword = (project.findProperty("KEY_PASSWORD") as String?)
-                    ?: System.getenv("ANDROID_KEY_PASSWORD") ?: storePassword
-            } else {
-                // Sovereign fallback for reproducible self-signed release builds
-                val defaultKeystore = file("${System.getProperty("user.home")}/.android/debug.keystore")
-                if (defaultKeystore.exists()) {
-                    storeFile = defaultKeystore
-                    storePassword = "android"
-                    keyAlias = "androiddebugkey"
-                    keyPassword = "android"
-                }
+            if (hasValidReleaseKeystore) {
+                storeFile = keystoreFileObj
+                storePassword = keystorePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
             }
             enableV1Signing = true
             enableV2Signing = true
@@ -81,7 +97,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsignedRelease) null else signingConfigs.getByName("release")
             ndk {
                 debugSymbolLevel = "NONE"
             }
@@ -93,6 +109,28 @@ android {
         debug {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    gradle.taskGraph.whenReady {
+        val releasePackagingRequested = allTasks.any { task ->
+            task.project == project &&
+                Regex("^(assemble|package|bundle|validateSigning).*Release$").matches(task.name)
+        }
+        if (releasePackagingRequested && !unsignedRelease && !hasValidReleaseKeystore) {
+            val reason = when {
+                keystorePath == null -> "ANDROID_KEYSTORE_FILE / -PKEYSTORE_FILE is not set."
+                keystoreFileObj == null || !keystoreFileObj.isFile -> "Keystore file does not exist: $keystorePath"
+                keystorePasswordVal == null -> "ANDROID_KEYSTORE_PASSWORD / -PKEYSTORE_PASSWORD is not set."
+                keyAliasVal == null -> "ANDROID_KEY_ALIAS / -PKEY_ALIAS is not set."
+                else -> "Release signing credentials are incomplete."
+            }
+            throw GradleException(
+                "Refusing to build a production Release APK without a valid release keystore " +
+                    "(fail-closed; debug.keystore fallback is disabled). $reason " +
+                    "Set ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, " +
+                    "and ANDROID_KEY_PASSWORD (or pass -PUNSIGNED_RELEASE=true for external F-Droid unsigned builds)."
+            )
         }
     }
 
@@ -169,27 +207,3 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// Ensure the built APK is always copied to the project root directory
-afterEvaluate {
-    listOf("assembleRelease", "packageRelease").forEach { taskName ->
-        tasks.findByName(taskName)?.doLast {
-            val releaseApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
-            if (releaseApk.exists()) {
-                val rootApk = File(rootDir.parentFile, "nostr_golded.apk")
-                releaseApk.copyTo(rootApk, overwrite = true)
-                println("✅ [Gradle] Copied Release APK to root: ${rootApk.absolutePath} (${rootApk.length()} bytes)")
-            }
-        }
-    }
-
-    listOf("assembleDebug", "packageDebug").forEach { taskName ->
-        tasks.findByName(taskName)?.doLast {
-            val debugApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
-            if (debugApk.exists()) {
-                val rootApk = File(rootDir.parentFile, "nostr_golded_debug.apk")
-                debugApk.copyTo(rootApk, overwrite = true)
-                println("✅ [Gradle] Copied Debug APK to root: ${rootApk.absolutePath} (${rootApk.length()} bytes)")
-            }
-        }
-    }
-}

@@ -1,0 +1,4 @@
+• انتقال پایدار Nostr و Blossom با چرخش امضاشده فهرست سرورها
+• تماس صوتی رمزنگاری‌شده Opus HD و Codec2 (۱٫۲ kbps) با DSP Scrambler
+• تماس ویدیویی سرتاسر رمزنگاری‌شده ASCII سبک ماتریکس روی Nostr و Tor
+• رمزنگاری پساکوانتومی سه‌گانه (X25519 + ML-KEM-1024 + Classic McEliece) و حالت Tor Secret

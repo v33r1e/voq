@@ -34,6 +34,25 @@ func (e *Engine) GetUpdateStatusJSON() (string, error) {
 
 	curCode, curName := updater.GetCurrentAppVersion()
 
+	if !models.IsSelfUpdaterEnabled() {
+		platform := fmt.Sprintf("%s-%s", runtime.GOOS, runtime.GOARCH)
+		if runtime.GOOS == "android" {
+			platform = "android-universal"
+		}
+		b, err := json.Marshal(map[string]interface{}{
+			"current_version_code": curCode,
+			"current_version_name": curName,
+			"platform":             platform,
+			"has_update":           false,
+			"self_updater_enabled": false,
+			"dismissed_version":    cachedDismissed,
+		})
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
+
 	if c == nil {
 		platform := fmt.Sprintf("%s-%s", runtime.GOOS, runtime.GOARCH)
 		if runtime.GOOS == "android" {
@@ -108,6 +127,9 @@ func (e *Engine) GetUpdateStatusJSON() (string, error) {
 
 // CheckForUpdates triggers an explicit query to connected external Nostr relays for new release manifests.
 func (e *Engine) CheckForUpdates() {
+	if !models.IsSelfUpdaterEnabled() {
+		return
+	}
 	e.mu.RLock()
 	c := e.client
 	e.mu.RUnlock()
@@ -131,6 +153,9 @@ func (e *Engine) DismissUpdate(versionCode int) {
 
 // IngestUpdateManifest parses, verifies, and stores an update manifest JSON string directly into the engine.
 func (e *Engine) IngestUpdateManifest(manifestJSON string) error {
+	if !models.IsSelfUpdaterEnabled() {
+		return errors.New("binary self-updater disabled in this build")
+	}
 	m, err := updater.ParseManifestFromNostrEvent(manifestJSON)
 	if err != nil {
 		return err
@@ -181,6 +206,9 @@ func (e *Engine) IngestUpdateManifest(manifestJSON string) error {
 // and installs it. On Desktop, it atomically replaces the binary and restarts.
 // On Android, it stages the verified APK in destDir and returns the staged APK path.
 func (e *Engine) DownloadAndInstallUpdate(destDir string, onProgress func(done, total int64, percent int, status string)) (string, error) {
+	if !models.IsSelfUpdaterEnabled() {
+		return "", errors.New("binary self-updater disabled in this build")
+	}
 	e.mu.RLock()
 	c := e.client
 	cachedManifest := e.cachedUpdateManifest

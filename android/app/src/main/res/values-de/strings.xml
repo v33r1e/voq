@@ -622,6 +622,7 @@ Beginnen Sie die Diskussion!</string>
     <string name="update_install_short">Installieren</string>
     <string name="update_later_btn">Später</string>
     <string name="update_up_to_date">✓ Ihre App ist auf dem neuesten Stand!</string>
+    <string name="update_managed_by_store">Updates werden über Ihren App-Store verwaltet.</string>
     <string name="update_downloading">Herunterladen: %1$d%%</string>
     <string name="update_starting_download">Download wird gestartet...</string>
     <string name="update_verifying">Signaturen und Prüfsummen werden überprüft...</string>

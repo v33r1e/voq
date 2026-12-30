@@ -160,26 +160,37 @@ export PATH="/ucrt64/bin:/c/Go/bin:$PATH"
 
 ### Build
 
-```bash
-./scripts/build_mobile.sh
-# Equivalent shortcut:
-./build.sh android
-```
-
-By default, release builds fall back to your local `~/.android/debug.keystore` for reproducible self-signed installation. To sign with your own release keystore, set:
+Production release builds are **fail-closed** and require an explicit Android release keystore (there is no silent fallback to `debug.keystore`):
 
 ```bash
 export ANDROID_KEYSTORE_FILE=/path/to/your.keystore
 export ANDROID_KEYSTORE_PASSWORD=...
 export ANDROID_KEY_ALIAS=...
 export ANDROID_KEY_PASSWORD=...
+
+# Standard flavor (with PQC-signed Nostr OTA updater) -> ./voq.apk
 ./scripts/build_mobile.sh
+# Equivalent shortcut:
+./build.sh android
+
+# F-Droid compliant flavor (zero self-updater, zero REQUEST_INSTALL_PACKAGES) -> ./voq-fdroid.apk
+./scripts/build_mobile.sh --fdroid
+
+# Build both flavors sequentially:
+./scripts/build_mobile.sh --all-flavors
+```
+
+For reproducible unsigned builds (e.g., F-Droid build servers that sign externally):
+
+```bash
+./scripts/build_mobile.sh --fdroid --unsigned
 ```
 
 ### Output Artifacts
 
 - `./android/app/libs/mobile.aar` — compiled Go core JNI library (`arm64-v8a` + `armeabi-v7a`)
-- `./voq.apk` — release Android APK (R8-minified, native debug symbols stripped)
+- `./voq.apk` — standard release Android APK (`io.github.v33r1e.voq`, R8-minified, native debug symbols stripped)
+- `./voq-fdroid.apk` — F-Droid compliant release Android APK (`io.github.v33r1e.voq`, store-managed updates, no `REQUEST_INSTALL_PACKAGES`)
 
 ---
 

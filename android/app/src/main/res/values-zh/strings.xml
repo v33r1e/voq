@@ -625,6 +625,7 @@
     <string name="update_install_short">安装</string>
     <string name="update_later_btn">稍后</string>
     <string name="update_up_to_date">✓ 当前已是最新版本！</string>
+    <string name="update_managed_by_store">更新由您的应用商店管理。</string>
     <string name="update_downloading">正在下载: %1$d%%</string>
     <string name="update_starting_download">开始下载...</string>
     <string name="update_verifying">正在验证签名与哈希校验和...</string>

@@ -1,0 +1,4 @@
+• Unified application ID (io.github.v33r1e.voq) for multi-store FOSS distribution
+• Dedicated F-Droid compliant flavor with store-managed updates
+• Lightweight deterministic procedural FOSS ringtone (CC0 / GPLv3)
+• 7-language store metadata and verified production release signing

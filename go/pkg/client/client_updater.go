@@ -52,11 +52,17 @@ func (c *NostrClient) HandleIncomingUpdateEvent(ev *models.Event) {
 			c.handleNetworkEndpointsEvent(ev)
 			return
 		}
+		if !models.IsSelfUpdaterEnabled() {
+			return
+		}
 		c.handleUpdateManifestEvent(ev)
 		return
 	}
 
 	if ev.Kind == updater.ChunkNostrKind {
+		if !models.IsSelfUpdaterEnabled() {
+			return
+		}
 		c.handleUpdateChunkEvent(ev)
 		return
 	}
@@ -93,6 +99,9 @@ func (c *NostrClient) AdvanceUpdateSince(ts int64) {
 }
 
 func (c *NostrClient) handleUpdateManifestEvent(ev *models.Event) {
+	if !models.IsSelfUpdaterEnabled() {
+		return
+	}
 	m, err := updater.ParseManifestFromNostrEvent(ev.Content)
 	if err != nil {
 		logger.Log("UPDATER", "Failed to parse update manifest: %v", err)
@@ -180,7 +189,7 @@ func (c *NostrClient) persistUpdateManifest(raw string) {
 // cache: the running version may not be known yet (Android injects it after
 // engine init), and GetUpdateStatus re-checks IsNewerThan on every call.
 func (c *NostrClient) LoadCachedUpdateManifest() *updater.UpdateManifest {
-	if c == nil || c.Storage == nil {
+	if c == nil || c.Storage == nil || !models.IsSelfUpdaterEnabled() {
 		return nil
 	}
 	raw := c.Storage.GetSyncStateText(SyncFeedCachedManifest)
@@ -430,7 +439,12 @@ func (c *NostrClient) GetUpdateStatus() map[string]interface{} {
 		"current_version_name": curName,
 		"platform":             c.GetTargetPlatform(),
 		"has_update":           false,
+		"self_updater_enabled": models.IsSelfUpdaterEnabled(),
 		"dismissed_version":    dismissed,
+	}
+
+	if !models.IsSelfUpdaterEnabled() {
+		return status
 	}
 
 	if lastErr != "" {
@@ -509,6 +523,9 @@ func (c *NostrClient) GetDismissedUpdateVersion() int {
 
 // GetLatestUpdateManifest returns the latest verified update manifest thread-safely.
 func (c *NostrClient) GetLatestUpdateManifest() *updater.UpdateManifest {
+	if !models.IsSelfUpdaterEnabled() {
+		return nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.LatestUpdateManifest
@@ -562,6 +579,9 @@ func (c *NostrClient) checkForUpdatesViaGitHubFallbackWithClient(ctx context.Con
 	if c == nil {
 		return nil, fmt.Errorf("nil client")
 	}
+	if !models.IsSelfUpdaterEnabled() {
+		return nil, fmt.Errorf("binary self-updater disabled in this build")
+	}
 	if models.IsTestChannel() {
 		return nil, fmt.Errorf("github releases manifest fallback disabled in test channel")
 	}
@@ -606,7 +626,7 @@ func (c *NostrClient) checkForUpdatesViaGitHubFallbackWithClient(ctx context.Con
 }
 
 func (c *NostrClient) scheduleGitHubManifestFallback(delay time.Duration, force bool) {
-	if c == nil || models.IsTestChannel() || c.TorMgr == nil {
+	if c == nil || !models.IsSelfUpdaterEnabled() || models.IsTestChannel() || c.TorMgr == nil {
 		return
 	}
 	if !c.githubFallbackInFlight.CompareAndSwap(false, true) {
@@ -650,14 +670,21 @@ func (c *NostrClient) CheckForUpdates() {
 		logger.Log("UPDATER", "Skipping CheckForUpdates relay query in test build channel")
 		return
 	}
+	if !models.IsSelfUpdaterEnabled() {
+		logger.Log("UPDATER", "Binary self-updater disabled; querying dynamic endpoints only")
+	}
 	if c.IsLowPowerMode() {
 		c.ExitLowPowerMode()
 	}
 	// No `since`: Kind 30099 is replaceable (see SubscribeArea), so the relay
 	// returns at most the current release event per publisher.
+	dTags := []string{updater.ManifestDTag, updater.EndpointsDTag}
+	if !models.IsSelfUpdaterEnabled() {
+		dTags = []string{updater.EndpointsDTag}
+	}
 	filter := map[string]interface{}{
 		"kinds": []int{updater.ManifestNostrKind},
-		"#d":    []string{updater.ManifestDTag, updater.EndpointsDTag},
+		"#d":    dTags,
 		"limit": 5,
 	}
 
@@ -673,6 +700,10 @@ func (c *NostrClient) CheckForUpdates() {
 	subID := fmt.Sprintf("upd_chk_%d", time.Now().UnixNano()%1000000)
 	for _, rc := range conns {
 		_ = rc.sendRaw([]interface{}{"REQ", subID, filter})
+	}
+
+	if !models.IsSelfUpdaterEnabled() {
+		return
 	}
 
 	delay := githubFallbackGraceDelay

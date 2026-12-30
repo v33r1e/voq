@@ -77,8 +77,8 @@ class MainViewModel private constructor(
         const val KEY_PRIVACY_MODE_CONFIGURED = "privacy_mode_configured"
         const val UPDATE_NOTIFICATION_ID = 9002
         const val UPDATE_CHANNEL_ID = "software_updates_channel"
-        const val ACTION_START_UPDATE_INSTALL = "org.nostr.golded.ACTION_START_UPDATE_INSTALL"
-        const val ACTION_DISMISS_UPDATE = "org.nostr.golded.ACTION_DISMISS_UPDATE"
+        val ACTION_START_UPDATE_INSTALL = "${org.nostr.golded.BuildConfig.APPLICATION_ID}.ACTION_START_UPDATE_INSTALL"
+        val ACTION_DISMISS_UPDATE = "${org.nostr.golded.BuildConfig.APPLICATION_ID}.ACTION_DISMISS_UPDATE"
     }
 
     val uiState: StateFlow<AppUiState> = host.uiState.asStateFlow()

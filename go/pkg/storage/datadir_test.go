@@ -82,3 +82,34 @@ func TestResolveDesktopDataDir(t *testing.T) {
 		}
 	})
 }
+
+func TestAndroidStoragePackagePaths(t *testing.T) {
+	if !isAndroidAppHome("/data/user/0/io.github.v33r1e.voq/files") {
+		t.Fatal("expected prod Android HOME to match io.github.v33r1e.voq")
+	}
+	if !isAndroidAppHome("/data/user/0/io.github.v33r1e.voq.test/files") {
+		t.Fatal("expected devtest Android HOME to match io.github.v33r1e.voq prefix")
+	}
+	if isAndroidAppHome("/data/user/0/org.nostr.golded/files") {
+		t.Fatal("legacy org.nostr.golded path must not match new Android applicationId")
+	}
+
+	known := androidKnownDataDirs()
+	if len(known) != 2 || known[0] != "/data/user/0/io.github.v33r1e.voq/files" || known[1] != "/data/data/io.github.v33r1e.voq/files" {
+		t.Fatalf("unexpected androidKnownDataDirs: %v", known)
+	}
+
+	cands := androidSearchBaseCandidates()
+	foundUserFiles := false
+	for _, c := range cands {
+		if c == "/data/user/0/io.github.v33r1e.voq/files" {
+			foundUserFiles = true
+		}
+		if filepath.Base(c) == "org.nostr.golded" {
+			t.Fatalf("legacy package path leaked into androidSearchBaseCandidates: %q", c)
+		}
+	}
+	if !foundUserFiles {
+		t.Fatalf("expected /data/user/0/io.github.v33r1e.voq/files in %v", cands)
+	}
+}

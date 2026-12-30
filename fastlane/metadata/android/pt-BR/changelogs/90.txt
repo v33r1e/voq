@@ -1,0 +1,4 @@
+• ID de pacote unificado (io.github.v33r1e.voq) para lojas FOSS
+• Compilação dedicada para F-Droid com atualizações gerenciadas pela loja
+• Toque FOSS procedural leve e determinístico (GPLv3 / CC0)
+• Metadados em 7 idiomas e assinatura persistente de produção

@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobile.EventListener
 import mobile.Mobile
+import org.nostr.golded.BuildConfig
 import org.nostr.golded.MainActivity
 
 class NostrCoreForegroundService : Service() {
@@ -30,7 +31,7 @@ class NostrCoreForegroundService : Service() {
     companion object {
         const val CHANNEL_ID = "nostr_golded_core_channel"
         const val NOTIFICATION_ID = 102
-        const val ACTION_CANCEL_TRANSFER = "org.nostr.golded.ACTION_CANCEL_TRANSFER"
+        val ACTION_CANCEL_TRANSFER = "${BuildConfig.APPLICATION_ID}.ACTION_CANCEL_TRANSFER"
         const val EXTRA_TRANSFER_SESSION_ID = "EXTRA_TRANSFER_SESSION_ID"
 
         var instance: NostrCoreForegroundService? = null

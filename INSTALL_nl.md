@@ -160,26 +160,37 @@ export PATH="/ucrt64/bin:/c/Go/bin:$PATH"
 
 ### Bouwen
 
-```bash
-./scripts/build_mobile.sh
-# Of via de snelkoppeling:
-./build.sh android
-```
-
-Standaard gebruikt een release-build uw lokale `~/.android/debug.keystore` voor zelf-gesigneerde installatie. Om met uw eigen release-keystore te signeren:
+Productie-releasebuilds werken **fail-closed** en vereisen een expliciete Android-release-keystore (er is geen automatische terugval op `debug.keystore`):
 
 ```bash
 export ANDROID_KEYSTORE_FILE=/pad/naar/uw.keystore
 export ANDROID_KEYSTORE_PASSWORD=...
 export ANDROID_KEY_ALIAS=...
 export ANDROID_KEY_PASSWORD=...
+
+# Standaardvariant (met PQC-gesigneerde Nostr OTA-updater) -> ./voq.apk
 ./scripts/build_mobile.sh
+# Of via de snelkoppeling:
+./build.sh android
+
+# F-Droid-conforme variant (zonder self-updater, zonder REQUEST_INSTALL_PACKAGES) -> ./voq-fdroid.apk
+./scripts/build_mobile.sh --fdroid
+
+# Beide varianten na elkaar bouwen:
+./scripts/build_mobile.sh --all-flavors
+```
+
+Voor niet-gesigneerde builds (bijv. F-Droid-buildservers die extern signeren):
+
+```bash
+./scripts/build_mobile.sh --fdroid --unsigned
 ```
 
 ### Gegenereerde bestanden
 
 - `./android/app/libs/mobile.aar` — gecompileerde Go-kernbibliotheek voor JNI (`arm64-v8a` + `armeabi-v7a`)
-- `./voq.apk` — release Android APK (R8-geoptimaliseerd, zonder debugsymbolen)
+- `./voq.apk` — standaard release Android APK (`io.github.v33r1e.voq`, R8-geoptimaliseerd, zonder debugsymbolen)
+- `./voq-fdroid.apk` — F-Droid-conforme release Android APK (`io.github.v33r1e.voq`, updates via de store, zonder `REQUEST_INSTALL_PACKAGES`)
 
 ---
 

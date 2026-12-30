@@ -653,6 +653,7 @@
     <string name="update_install_short">Установить</string>
     <string name="update_later_btn">Позже</string>
     <string name="update_up_to_date">✓ У вас установлена актуальная версия!</string>
+    <string name="update_managed_by_store">Обновления управляются через магазин приложений.</string>
     <string name="update_downloading">Загрузка: %1$d%%</string>
     <string name="update_starting_download">Запуск загрузки...</string>
     <string name="update_verifying">Проверка подписей и контрольных сумм...</string>

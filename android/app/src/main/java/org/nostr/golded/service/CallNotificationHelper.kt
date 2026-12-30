@@ -11,6 +11,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
+import org.nostr.golded.BuildConfig
 import org.nostr.golded.MainActivity
 import org.nostr.golded.R
 import org.nostr.golded.audio.CyberSoundFX
@@ -19,8 +20,8 @@ import org.nostr.golded.ui.IncomingCallActivity
 object CallNotificationHelper {
     const val CALL_CHANNEL_ID = "nostr_golded_call_v8_ringing"
     const val CALL_NOTIFICATION_ID = 201
-    const val ACTION_ACCEPT_CALL = "org.nostr.golded.ACTION_ACCEPT_CALL"
-    const val ACTION_DECLINE_CALL = "org.nostr.golded.ACTION_DECLINE_CALL"
+    val ACTION_ACCEPT_CALL = "${BuildConfig.APPLICATION_ID}.ACTION_ACCEPT_CALL"
+    val ACTION_DECLINE_CALL = "${BuildConfig.APPLICATION_ID}.ACTION_DECLINE_CALL"
 
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null

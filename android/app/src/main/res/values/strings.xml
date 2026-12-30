@@ -653,6 +653,7 @@ Start the discussion first!</string>
     <string name="update_install_short">Install</string>
     <string name="update_later_btn">Later</string>
     <string name="update_up_to_date">✓ Your app is up to date!</string>
+    <string name="update_managed_by_store">Updates are managed by your app store.</string>
     <string name="update_downloading">Downloading: %1$d%%</string>
     <string name="update_starting_download">Starting download...</string>
     <string name="update_verifying">Verifying signatures and hashes...</string>

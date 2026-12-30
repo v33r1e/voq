@@ -32,6 +32,11 @@ const (
 // When unset, `go test` runs default to "test" and normal builds default to "prod".
 var BuildChannel = ""
 
+// SelfUpdaterEnabled may be overridden at link time via:
+// -ldflags "-X nostr_bbs/pkg/models.SelfUpdaterEnabled=false" (for store-managed builds such as F-Droid).
+// When unset or anything other than "false"/"0"/"no", binary self-updating is enabled.
+var SelfUpdaterEnabled = "true"
+
 // SupportedLanguages lists all UI locales supported by the clients.
 var SupportedLanguages = []string{"en", "de", "es", "pt", "zh", "fa", "ru"}
 
@@ -83,6 +88,12 @@ func EffectiveBuildChannel() string {
 // IsTestChannel reports whether the binary is running under the test profile.
 func IsTestChannel() bool {
 	return EffectiveBuildChannel() == BuildChannelTest
+}
+
+// IsSelfUpdaterEnabled reports whether in-app binary self-updating is enabled for this build.
+func IsSelfUpdaterEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(SelfUpdaterEnabled))
+	return v != "false" && v != "0" && v != "no"
 }
 
 // DefaultNetworkKey returns the default network key for the active build profile.

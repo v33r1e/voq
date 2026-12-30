@@ -1,0 +1,4 @@
+• Einheitliche App-ID (io.github.v33r1e.voq) für freie App-Stores
+• F-Droid-konforme Variante mit Updates über den Store
+• Deterministisch synthetisierter FOSS-Klingelton (GPLv3 / CC0)
+• 7-sprachige Store-Metadaten und dedizierte Release-Signatur

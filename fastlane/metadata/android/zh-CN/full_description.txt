@@ -1,0 +1,28 @@
+VOQ（Voice Over Quantum）是一款基于 Nostr 与 Tor 的开源无服务器加密通讯工具，集成了语音通话、黑客帝国风格 ASCII 视频通话以及 FidoNet 风格去中心化 BBS 论坛。
+
+无需手机号、无需邮箱、无中心服务器、零遥测追踪。你的加密身份密钥仅保存在本地设备中。
+
+后量子加密安全
+• 三重混合密钥交换：X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864。
+• 基于 NIP-44 的 Double Ratchet 逐条前向保密，结合 NIP-59 Gift Wrap 隐藏通信元数据。
+• 本地加密数据库（SQLite3MC / SQLCipher + Argon2id）与阅后即焚媒体（Burn-After-Read）。
+
+Opus / Codec2 语音与黑客帝国风视频通话
+• Opus HD 宽带音频，提供清晰的端到端加密语音通话。
+• Codec2（1.2 kbps）超低码率语音模式，专为 Tor 网络与弱网环境优化。
+• 内置 DSP 实时变声混淆器（音调与共振峰掩码）。
+• 黑客帝国风格端到端加密 ASCII 视频通话，以极低带宽呈现实时终端美学视频流。
+
+三种隐私传输模式
+• Clearnet：直连公共 Nostr 中继节点。
+• Standard：检测到 Tor 时自动优先走 Tor 通道。
+• Secret（故障关闭）：强制仅通过 Tor 通信，启用数据包填充与掩护流量，绝不回落至明网。
+
+去中心化社区与覆盖网络
+• FidoNet 风格去中心化 BBS 讨论区，支持主题线索讨论。
+• 仅限邀请的端到端加密私密群组。
+• 支持共享网络密钥的隔离私有覆盖网络。
+
+完全自由开源
+采用 GNU GPLv3 许可证，提供 Android、Linux、macOS 与 Windows 跨平台客户端。
+源代码：https://github.com/v33r1e/voq

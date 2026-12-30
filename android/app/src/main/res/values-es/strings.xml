@@ -622,6 +622,7 @@ Crea un grupo o espera una invitación.</string>
     <string name="update_install_short">Instalar</string>
     <string name="update_later_btn">Más tarde</string>
     <string name="update_up_to_date">✓ ¡Tu aplicación está actualizada!</string>
+    <string name="update_managed_by_store">Las actualizaciones se gestionan mediante tu tienda de aplicaciones.</string>
     <string name="update_downloading">Descargando: %1$d%%</string>
     <string name="update_starting_download">Iniciando descarga...</string>
     <string name="update_verifying">Verificando firmas y sumas de comprobación...</string>

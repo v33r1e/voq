@@ -1,0 +1,28 @@
+VOQ (Voice Over Quantum) ist ein quelloffener, serverloser Messenger, Sprach- und ASCII-Videoclient sowie ein FidoNet-ähnliches BBS auf Basis von Nostr und Tor.
+
+Keine Telefonnummer, keine E-Mail, keine zentralen Server und keine Telemetrie. Ihre kryptografische Identität bleibt ausschließlich auf Ihrem Gerät.
+
+POST-QUANTEN-KRYPTOGRAFIE
+• Dreifach-hybrider Schlüsselaustausch: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.
+• Forward Secrecy pro Nachricht mit Double Ratchet über NIP-44 sowie Metadatenschutz via NIP-59 Gift Wrap.
+• Verschlüsselte lokale Datenbank (SQLite3MC / SQLCipher + Argon2id) und Burn-After-Read-Medien.
+
+SPRACH- & MATRIX-ASCII-VIDEOANRUFE
+• Opus-HD-Audio für klare Breitband-Sprachanrufe.
+• Ultraniedrigbitratiger Codec2-Modus (1,2 kbit/s) für stabile Anrufe über Tor und schwache Mobilfunknetze.
+• Integrierter DSP-Stimmenverzerrer (Tonhöhen- und Formantmaskierung).
+• Ende-zu-Ende-verschlüsselte Matrix-ASCII-Videoanrufe in Echtzeit bei minimaler Bandbreite.
+
+DATENSCHUTZ- & TRANSPORTMODI
+• Clearnet: direkte Verbindung zu öffentlichen Nostr-Relays.
+• Standard: automatisches Tor-Routing, sobald Tor verfügbar ist.
+• Secret (Fail-Closed): strikt nur über Tor mit Traffic-Padding und Cover-Traffic, ohne Clearnet-Fallback.
+
+COMMUNITIES & OVERLAY-NETZWERKE
+• Dezentrale BBS-Echokonferenzen im FidoNet-Stil mit Diskussionssträngen.
+• Einladungsbasierte geheime Gruppen mit Ende-zu-Ende-Gruppenverschlüsselung.
+• Private isolierte Overlay-Netzwerke mit gemeinsamem Netzwerkschlüssel.
+
+100 % FREIE SOFTWARE
+Lizenziert unter GNU GPLv3. Clients für Android, Linux, macOS und Windows.
+Quellcode: https://github.com/v33r1e/voq

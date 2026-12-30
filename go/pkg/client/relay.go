@@ -1715,9 +1715,13 @@ func (rc *RelayConnection) SubscribeArea(channelID string, pubKeyBytes []byte) {
 	// latest release/endpoints per (pubkey, d-tag). Omitting `since` prevents local
 	// watermarks from hiding the stored event, and sending it ahead of heavy backfill
 	// ensures compact (~10 KiB) manifests arrive before any ~16 KiB per-flow DPI cutoff.
+	updDTags := []string{updater.ManifestDTag, updater.EndpointsDTag}
+	if !models.IsSelfUpdaterEnabled() {
+		updDTags = []string{updater.EndpointsDTag}
+	}
 	updFilter := map[string]interface{}{
 		"kinds": []int{updater.ManifestNostrKind},
-		"#d":    []string{updater.ManifestDTag, updater.EndpointsDTag},
+		"#d":    updDTags,
 		"limit": 5,
 	}
 

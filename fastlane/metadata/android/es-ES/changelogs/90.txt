@@ -1,0 +1,4 @@
+• Identificador unificado io.github.v33r1e.voq para tiendas FOSS
+• Variante compatible con F-Droid con actualizaciones gestionadas por la tienda
+• Tono de llamada FOSS procedimental y liviano (GPLv3 / CC0)
+• Metadatos en 7 idiomas y firma persistente de producción

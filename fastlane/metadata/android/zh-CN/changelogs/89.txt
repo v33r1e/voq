@@ -1,0 +1,4 @@
+• 增强 Nostr 与 Blossom 传输稳定性，支持签名中继节点动态轮换
+• 支持 Opus HD 与 Codec2（1.2 kbps）加密语音通话及内置 DSP 变声器
+• 支持基于 Nostr 与 Tor 的黑客帝国风端到端加密 ASCII 视频通话
+• 三重混合后量子加密（X25519 + ML-KEM-1024 + Classic McEliece）与 Tor Secret 模式

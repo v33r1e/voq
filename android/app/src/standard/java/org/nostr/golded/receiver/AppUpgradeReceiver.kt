@@ -11,6 +11,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import org.nostr.golded.BuildConfig
 import org.nostr.golded.R
 
 /**
@@ -20,7 +21,7 @@ import org.nostr.golded.R
  */
 class AppUpgradeReceiver : BroadcastReceiver() {
     companion object {
-        const val ACTION_INSTALL_STATUS = "org.nostr.golded.ACTION_INSTALL_STATUS"
+        val ACTION_INSTALL_STATUS = "${BuildConfig.APPLICATION_ID}.ACTION_INSTALL_STATUS"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
