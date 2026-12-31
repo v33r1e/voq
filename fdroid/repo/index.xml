@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<fdroid>
+	<repo icon="icon.png" name="VOQ Official F-Droid Repo" pubkey="308204fe308202e6a003020102020900f86300047f913174300d06092a864886f70d01010b0500302c310f300d060355040a13067633337231653119301706035504031310564f5120462d44726f6964205265706f3020170d3236313233303039313232325a180f32303534303531373039313232325a302c310f300d060355040a13067633337231653119301706035504031310564f5120462d44726f6964205265706f30820222300d06092a864886f70d01010105000382020f003082020a0282020100bb521f2fd28128ffd40ecd9094c251081c0d9433e33d5ceaf6b655d1f79224c5efd622a395d42362465eb1895a4817b599012c0821bf583e85072e78da28a7571995559825182b46fc41eda9e1b2bc20ea7376d57783aca220913beb3a02139047809df086e3b22c15b1b80b01c6efd68b14e4b00aa5e0141291948472190e8c026f3650123080ffe68c152008bf8062ca9350f412cab5de0a6bef44dbc3d9b28112cbfbc9b551da959c92bb540d048f10ba99bca8d7a2ce593db5eca14ac236c4e4beaf9640b4146dc741f6d60ff907c623cac724217bc9ff00675f459790f123d72c6f99bcfb2a67e4a87e8ef752e30dfe957d071a43639c604b8909b4d25231297a7ff95061be977dc3ce98d130da1031f6567e4f64d9658d6938916468b56c43a415d96ca98eaa30fd78bd5f13ad1f1377fcbafd5ff93c705240670897651aa7ae50d0c38596818a8610bc03faa6592801b224a0d9894b6c3a2168d5d544fc38c9ee990ad9a4fa996e0410f46868f927d64b43417abd4495d45ce255f879de9b1d66c5b5ec0c1bf612b2077edd1d3c61a27a41eea7f59d5519a4945119ab17bfa542fa6af899557c44dc6c68f98a4f3a24e52489f1329012f5fcf4a8d069a00d1d2da5f8ceff7c362f35ffbb44091b73b54af15ffff3a8b336d9f46ceca9089bb50cc6ae2c14f4b2ef33d817bb4ae06e37428d8a2c2fa43d3b1ea55270ab0203010001a321301f301d0603551d0e0416041481cce9a05625b56ddcb489ab4c5d4e04c9648109300d06092a864886f70d01010b05000382020100a0c645e43482508c26d2794bf91f49398d368a2b738f34ee4db5ddfbcc2c4ba6f301ef163c0e921f1159ed9241705a9f0c0a9e2fda68c80f7d22a2661cc6788c0fcbc8a5a3220c2b71fe9e22ddea70da54de678c7c4e26e63f9c244d0e8d01a5d0a8101939facb32129f55303b2ea944d30ef710b1e83277a290b8b4bb228873c6beb8456415ae4aafaa89395310771827305885e5b52dcc957116e3fb8a13bd18e889a3573099be58c4f83608c4b2e6b1d875408ec83f5cc6ffe5c720bb6dc62e13fbff745d0dd88d89910adde949eeb817f122a53e026c306a1b3cac62f18f36fad58e77e4fcfede4b45214eaba4e7c6d8e4f23d0fe652d3f2093253ac879168389e6147b71f1bf05e50a43098801a1f8995af911ad0e1a065616001ad56b3e28d78dd3f7dd8234893cc10b63ee08d54b0aaafcd0ee17bd45c52eb6622e412271a1b06aeaf2e00f4acaf8771a1ee39b0e2dd561732d982c5eb066b8ff1a5bef514426fd4508003f84a79ee508bd064d6321e52b1ec9d3dd1aa36a36dbdd98ba9765888f189d8130bc3808661c676116ecc406de48402f59b2b80982bb91b5049babdeada4470acfe890f1142b1d41f83c8f41915e7b33bc039947128f818230d14a974c5cbd7cf21acf86758a57a6c8d0e52de5de95c4da1251d85ad025c0e2da8cdb210cf90cacbc2613be14fa1632a7c89eef1c9c9f2e692c0518ea87859" timestamp="1798622075" url="https://v33r1e.github.io/voq/fdroid/repo" version="20002">
+		<description>Official self-hosted F-Droid repository for VOQ (Voice Over Quantum) — serverless post-quantum Nostr/Tor messenger, Opus/Codec2 voice, Matrix ASCII video &amp; BBS.</description>
+	</repo>
+	<application id="io.github.v33r1e.voq">
+		<id>io.github.v33r1e.voq</id>
+		<added>2026-12-30</added>
+		<lastupdated>2026-12-30</lastupdated>
+		<name>VOQ</name>
+		<summary>PQC Nostr/Tor messenger: Opus/Codec2 voice, Matrix-style ASCII video &amp; BBS</summary>
+		<desc>VOQ (Voice Over Quantum) is an open-source, serverless messenger, voice &amp; ASCII video call client, and FidoNet-style BBS built on Nostr and Tor.
+
+No phone numbers, no email, no central servers, and no telemetry. Your cryptographic identity lives only on your device.
+
+POST-QUANTUM CRYPTOGRAPHY
+• Triple-hybrid key exchange: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.
+• Per-message forward secrecy via Double Ratchet over NIP-44 and NIP-59 Gift Wrap metadata protection.
+• Encrypted local database (SQLite3MC / SQLCipher + Argon2id) and Burn-After-Read media.
+
+VOICE &amp; MATRIX-STYLE VIDEO CALLS
+• Opus HD audio for crisp broadband encrypted calls.
+• Ultra-low-bitrate Codec2 (1.2 kbps) mode engineered to stay clear over Tor and weak or congested mobile networks.
+• Built-in DSP voice scrambler for pitch and formant masking.
+• Matrix-style E2E ASCII video calls: real-time encrypted terminal-aesthetic video with minimal bandwidth overhead.
+
+PRIVACY &amp; TRANSPORT MODES
+• Clearnet: direct connections to public Nostr relays.
+• Standard: automatic Tor routing when available.
+• Secret (fail-closed): strictly Tor-only transport with traffic padding and cover traffic; refuses any clearnet fallback.
+
+COMMUNITIES &amp; OVERLAY NETWORKS
+• FidoNet-style decentralized BBS echo conferences with threaded discussions.
+• Invite-only Secret Groups with group E2E encryption.
+• Private isolated overlay networks with shared network keys.
+
+100% FREE &amp; OPEN SOURCE
+Licensed under GNU GPLv3. Cross-platform clients for Android, Linux, macOS, and Windows.
+Source code: https://github.com/v33r1e/voq
+</desc>
+		<license>GPL-3.0-or-later</license>
+		<categories>Internet</categories>
+		<category>Internet</category>
+		<web>https://v33r1e.github.io/voq/</web>
+		<source>https://github.com/v33r1e/voq</source>
+		<tracker>https://github.com/v33r1e/voq/issues</tracker>
+		<author>v33r1e</author>
+		<marketversion></marketversion>
+		<marketvercode>90</marketvercode>
+		<package>
+			<version>1.0.90</version>
+			<versioncode>90</versioncode>
+			<apkname>io.github.v33r1e.voq_90.apk</apkname>
+			<hash type="sha256">340b78c3749f3f965d0f7f667320f76e4a0cc3136794fd9cb73e57f29d1d8465</hash>
+			<size>17983883</size>
+			<sdkver>26</sdkver>
+			<targetSdkVersion>34</targetSdkVersion>
+			<added>2026-12-30</added>
+			<sig>2c8296aaddb09401a41060cd7b212bc3</sig>
+			<permissions>ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CAMERA,CHANGE_WIFI_MULTICAST_STATE,DISABLE_KEYGUARD,FOREGROUND_SERVICE,FOREGROUND_SERVICE_DATA_SYNC,FOREGROUND_SERVICE_MICROPHONE,INTERNET,MANAGE_OWN_CALLS,MODIFY_AUDIO_SETTINGS,POST_NOTIFICATIONS,RECORD_AUDIO,REORDER_TASKS,REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,SYSTEM_ALERT_WINDOW,USE_BIOMETRIC,USE_FINGERPRINT,USE_FULL_SCREEN_INTENT,VIBRATE,WAKE_LOCK,io.github.v33r1e.voq.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</permissions>
+			<nativecode>arm64-v8a,armeabi-v7a</nativecode>
+		</package>
+	</application>
+</fdroid>

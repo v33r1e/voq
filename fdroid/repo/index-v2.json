@@ -1,0 +1,205 @@
+{
+  "repo": {
+    "name": {
+      "en-US": "VOQ Official F-Droid Repo"
+    },
+    "description": {
+      "en-US": "Official self-hosted F-Droid repository for VOQ (Voice Over Quantum) — serverless post-quantum Nostr/Tor messenger, Opus/Codec2 voice, Matrix ASCII video & BBS."
+    },
+    "icon": {
+      "en-US": {
+        "name": "/icons/icon.png",
+        "sha256": "24c07e62164f9268defe615bf0aacaa4168f9daca94df44015092171b569272b",
+        "size": 15404
+      }
+    },
+    "address": "https://v33r1e.github.io/voq/fdroid/repo",
+    "timestamp": 1798622075000,
+    "categories": {
+      "Internet": {
+        "name": {
+          "en-US": "Internet"
+        }
+      }
+    }
+  },
+  "packages": {
+    "io.github.v33r1e.voq": {
+      "metadata": {
+        "added": 1798622035000,
+        "categories": [
+          "Internet"
+        ],
+        "issueTracker": "https://github.com/v33r1e/voq/issues",
+        "lastUpdated": 1798622035000,
+        "license": "GPL-3.0-or-later",
+        "sourceCode": "https://github.com/v33r1e/voq",
+        "webSite": "https://v33r1e.github.io/voq/",
+        "featureGraphic": {
+          "en-US": {
+            "name": "/io.github.v33r1e.voq/en-US/featureGraphic_5j63PAlQNJn_IWj4y42kL6pBNXEODHtL033sTb8JajY=.png",
+            "sha256": "e63eb73c09503499ff2168f8cb8da42faa4135710e0c7b4bd37dec4dbf096a36",
+            "size": 85840
+          }
+        },
+        "screenshots": {
+          "phone": {
+            "en-US": [
+              {
+                "name": "/io.github.v33r1e.voq/en-US/phoneScreenshots/1_chat_pqc.png",
+                "sha256": "9b83f1568796d1506c407c8b4c6d84ecec861ba4c6b250facfc307f65c1d56c6",
+                "size": 114947
+              },
+              {
+                "name": "/io.github.v33r1e.voq/en-US/phoneScreenshots/2_voice_matrix_video.png",
+                "sha256": "28e919742b2c7b7194c2cabf32973cfef775c3cc9bc96fe70d2e995403c59cbd",
+                "size": 164306
+              },
+              {
+                "name": "/io.github.v33r1e.voq/en-US/phoneScreenshots/3_tor_secret_mode.png",
+                "sha256": "0b10d066e8904bb3dc903086c36aa8ebc0bc4ca9c7d130089d2614e516d33ed4",
+                "size": 120551
+              },
+              {
+                "name": "/io.github.v33r1e.voq/en-US/phoneScreenshots/4_bbs_echo_conferences.png",
+                "sha256": "e3ea849c7ff2d9b38f9df159b43a7e0b169f3d81884eee79d1c64109c5766a29",
+                "size": 134188
+              }
+            ]
+          }
+        },
+        "authorName": "v33r1e",
+        "name": {
+          "de-DE": "VOQ",
+          "en-US": "VOQ",
+          "es-ES": "VOQ",
+          "fa-IR": "VOQ",
+          "pt-BR": "VOQ",
+          "ru-RU": "VOQ",
+          "zh-CN": "VOQ"
+        },
+        "summary": {
+          "de-DE": "PQC-Nostr/Tor-Messenger: Opus/Codec2-Sprache, Matrix-Video & FidoNet-BBS",
+          "en-US": "PQC Nostr/Tor messenger: Opus/Codec2 voice, Matrix-style ASCII video & BBS",
+          "es-ES": "Mensajero PQC Nostr/Tor: voz Opus/Codec2, video estilo Matrix y BBS",
+          "fa-IR": "پیام‌رسان پساکوانتومی Nostr/Tor: صدای Opus/Codec2، ویدیوی ماتریکسی و BBS",
+          "pt-BR": "Mensageiro PQC Nostr/Tor: voz Opus/Codec2, vídeo estilo Matrix e BBS",
+          "ru-RU": "PQC-мессенджер на Nostr/Tor: Opus/Codec2 звук, видео в стиле Матрицы и BBS",
+          "zh-CN": "基于 Nostr/Tor 的后量子加密聊天：Opus/Codec2 语音、黑客帝国风视频与 BBS"
+        },
+        "description": {
+          "de-DE": "VOQ (Voice Over Quantum) ist ein quelloffener, serverloser Messenger, Sprach- und ASCII-Videoclient sowie ein FidoNet-ähnliches BBS auf Basis von Nostr und Tor.\n\nKeine Telefonnummer, keine E-Mail, keine zentralen Server und keine Telemetrie. Ihre kryptografische Identität bleibt ausschließlich auf Ihrem Gerät.\n\nPOST-QUANTEN-KRYPTOGRAFIE\n• Dreifach-hybrider Schlüsselaustausch: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• Forward Secrecy pro Nachricht mit Double Ratchet über NIP-44 sowie Metadatenschutz via NIP-59 Gift Wrap.\n• Verschlüsselte lokale Datenbank (SQLite3MC / SQLCipher + Argon2id) und Burn-After-Read-Medien.\n\nSPRACH- & MATRIX-ASCII-VIDEOANRUFE\n• Opus-HD-Audio für klare Breitband-Sprachanrufe.\n• Ultraniedrigbitratiger Codec2-Modus (1,2 kbit/s) für stabile Anrufe über Tor und schwache Mobilfunknetze.\n• Integrierter DSP-Stimmenverzerrer (Tonhöhen- und Formantmaskierung).\n• Ende-zu-Ende-verschlüsselte Matrix-ASCII-Videoanrufe in Echtzeit bei minimaler Bandbreite.\n\nDATENSCHUTZ- & TRANSPORTMODI\n• Clearnet: direkte Verbindung zu öffentlichen Nostr-Relays.\n• Standard: automatisches Tor-Routing, sobald Tor verfügbar ist.\n• Secret (Fail-Closed): strikt nur über Tor mit Traffic-Padding und Cover-Traffic, ohne Clearnet-Fallback.\n\nCOMMUNITIES & OVERLAY-NETZWERKE\n• Dezentrale BBS-Echokonferenzen im FidoNet-Stil mit Diskussionssträngen.\n• Einladungsbasierte geheime Gruppen mit Ende-zu-Ende-Gruppenverschlüsselung.\n• Private isolierte Overlay-Netzwerke mit gemeinsamem Netzwerkschlüssel.\n\n100 % FREIE SOFTWARE\nLizenziert unter GNU GPLv3. Clients für Android, Linux, macOS und Windows.\nQuellcode: https://github.com/v33r1e/voq\n",
+          "en-US": "VOQ (Voice Over Quantum) is an open-source, serverless messenger, voice & ASCII video call client, and FidoNet-style BBS built on Nostr and Tor.\n\nNo phone numbers, no email, no central servers, and no telemetry. Your cryptographic identity lives only on your device.\n\nPOST-QUANTUM CRYPTOGRAPHY\n• Triple-hybrid key exchange: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• Per-message forward secrecy via Double Ratchet over NIP-44 and NIP-59 Gift Wrap metadata protection.\n• Encrypted local database (SQLite3MC / SQLCipher + Argon2id) and Burn-After-Read media.\n\nVOICE & MATRIX-STYLE VIDEO CALLS\n• Opus HD audio for crisp broadband encrypted calls.\n• Ultra-low-bitrate Codec2 (1.2 kbps) mode engineered to stay clear over Tor and weak or congested mobile networks.\n• Built-in DSP voice scrambler for pitch and formant masking.\n• Matrix-style E2E ASCII video calls: real-time encrypted terminal-aesthetic video with minimal bandwidth overhead.\n\nPRIVACY & TRANSPORT MODES\n• Clearnet: direct connections to public Nostr relays.\n• Standard: automatic Tor routing when available.\n• Secret (fail-closed): strictly Tor-only transport with traffic padding and cover traffic; refuses any clearnet fallback.\n\nCOMMUNITIES & OVERLAY NETWORKS\n• FidoNet-style decentralized BBS echo conferences with threaded discussions.\n• Invite-only Secret Groups with group E2E encryption.\n• Private isolated overlay networks with shared network keys.\n\n100% FREE & OPEN SOURCE\nLicensed under GNU GPLv3. Cross-platform clients for Android, Linux, macOS, and Windows.\nSource code: https://github.com/v33r1e/voq\n",
+          "es-ES": "VOQ (Voice Over Quantum) es un mensajero libre y sin servidores, cliente de llamadas de voz y video ASCII, y BBS estilo FidoNet construido sobre Nostr y Tor.\n\nSin número de teléfono, sin correo electrónico, sin servidores centrales y sin telemetría. Tu identidad criptográfica vive únicamente en tu dispositivo.\n\nCRIPTOGRAFÍA POSCUÁNTICA\n• Intercambio de claves triple híbrido: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• Secreto hacia adelante por mensaje con Double Ratchet sobre NIP-44 y protección de metadatos NIP-59 Gift Wrap.\n• Base de datos local cifrada (SQLite3MC / SQLCipher + Argon2id) y archivos efímeros (Burn-After-Read).\n\nLLAMADAS DE VOZ Y VIDEO ESTILO MATRIX\n• Audio Opus HD para llamadas cifradas de banda ancha con gran claridad.\n• Modo Codec2 de tasa ultrabaja (1,2 kbps) diseñado para funcionar con fluidez sobre Tor y redes débiles.\n• Distorsionador DSP de voz integrado (enmascaramiento de tono y formantes).\n• Videollamadas E2E en formato ASCII estilo Matrix en tiempo real con consumo mínimo de ancho de banda.\n\nMODOS DE PRIVACIDAD Y TRANSPORTE\n• Clearnet: conexión directa a relays públicos de Nostr.\n• Standard: enrutamiento automático por Tor cuando está disponible.\n• Secret (fail-closed): estrictamente solo Tor con relleno de tráfico y tráfico señuelo, sin salida a clearnet.\n\nCOMUNIDADES Y REDES OVERLAY\n• Conferencias eco BBS descentralizadas estilo FidoNet con hilos de conversación.\n• Grupos secretos por invitación con cifrado E2E grupal.\n• Redes overlay privadas y aisladas con clave compartida.\n\n100 % SOFTWARE LIBRE\nLicencia GNU GPLv3. Clientes multiplataforma para Android, Linux, macOS y Windows.\nCódigo fuente: https://github.com/v33r1e/voq\n",
+          "fa-IR": "VOQ (Voice Over Quantum) یک پیام‌رسان متن‌باز و بدون سرور، کلاینت تماس صوتی و ویدیویی ASCII و تالار گفت‌وگوی سبک FidoNet BBS بر بستر Nostr و Tor است.\n\nبدون نیاز به شماره تلفن، بدون ایمیل، بدون سرور مرکزی و بدون تله‌متری. هویت رمزنگاری شما تنها بر روی دستگاه خودتان نگهداری می‌شود.\n\nرمزنگاری پساکوانتومی\n• تبادل کلید ترکیبی سه‌گانه: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• محرمانگی پیشرو برای هر پیام با Double Ratchet بر بستر NIP-44 و محافظت از فراداده با NIP-59 Gift Wrap.\n• پایگاه داده محلی رمزنگاری‌شده (SQLite3MC / SQLCipher + Argon2id) و رسانه‌های خودتخریب (Burn-After-Read).\n\nتماس صوتی و ویدیویی سبک ماتریکس\n• صدای Opus HD برای تماس‌های صوتی رمزنگاری‌شده با وضوح بالا.\n• حالت فوق‌کم‌مصرف Codec2 (۱٫۲ کیلوبیت بر ثانیه) برای پایداری تماس بر بستر Tor و شبکه‌های ضعیف.\n• تغییر‌دهنده صدای DSP داخلی برای پنهان‌سازی زیر و بم و مشخصات صدا.\n• تماس ویدیویی سرتاسر رمزنگاری‌شده ASCII به سبک ماتریکس در لحظه با کمترین مصرف پهنای باند.\n\nحالت‌های حریم خصوصی و انتقال\n• Clearnet: اتصال مستقیم به رله‌های عمومی Nostr.\n• Standard: مسیریابی خودکار از طریق Tor در صورت دسترس‌پذیری.\n• Secret (توقف امن): انتقال منحصراً از طریق Tor همراه با ترافیک پوششی و هم‌اندازه‌سازی بسته‌ها، بدون بازگشت به شبکه عادی.\n\nانجمن‌ها و شبکه‌های خصوصی\n• تالارهای غیرمتمرکز BBS به سبک FidoNet با گفت‌وگوهای رشته‌ای.\n• گروه‌های محرمانه با دعوت‌نامه و رمزنگاری گروهی سرتاسری.\n• شبکه‌های پوششی خصوصی و ایزوله با کلید شبکه مشترک.\n\n۱۰۰٪ آزاد و متن‌باز\nمنتشرشده تحت مجوز GNU GPLv3 برای Android، Linux، macOS و Windows.\nکد منبع: https://github.com/v33r1e/voq\n",
+          "pt-BR": "VOQ (Voice Over Quantum) é um mensageiro livre e sem servidores, cliente de chamadas de voz e vídeo ASCII, e BBS no estilo FidoNet construído sobre Nostr e Tor.\n\nSem número de telefone, sem e-mail, sem servidores centrais e sem telemetria. Sua identidade criptográfica fica apenas no seu dispositivo.\n\nCRIPTOGRAFIA PÓS-QUÂNTICA\n• Troca de chaves triplo-híbrida: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• Sigilo futuro por mensagem com Double Ratchet sobre NIP-44 e proteção de metadados NIP-59 Gift Wrap.\n• Banco de dados local criptografado (SQLite3MC / SQLCipher + Argon2id) e mídia temporária (Burn-After-Read).\n\nCHAMADAS DE VOZ E VÍDEO ESTILO MATRIX\n• Áudio Opus HD para chamadas criptografadas em banda larga com alta clareza.\n• Modo Codec2 de taxa ultrabaixa (1,2 kbps) projetado para funcionar bem via Tor e conexões instáveis.\n• Embaralhador de voz DSP integrado (mascaramento de timbre e formantes).\n• Chamadas de vídeo E2E em ASCII estilo Matrix em tempo real com consumo mínimo de dados.\n\nMODOS DE PRIVACIDADE E TRANSPORTE\n• Clearnet: conexão direta a relays públicos do Nostr.\n• Standard: roteamento automático via Tor quando disponível.\n• Secret (fail-closed): estritamente via Tor com preenchimento de pacotes e tráfego de cobertura, sem fallback em clearnet.\n\nCOMUNIDADES E REDES OVERLAY\n• Conferências eco BBS descentralizadas no estilo FidoNet com tópicos encadeados.\n• Grupos secretos apenas por convite com criptografia E2E em grupo.\n• Redes overlay privadas isoladas com chave compartilhada.\n\n100% SOFTWARE LIVRE\nLicenciado sob GNU GPLv3. Clientes multiplataforma para Android, Linux, macOS e Windows.\nCódigo-fonte: https://github.com/v33r1e/voq\n",
+          "ru-RU": "VOQ (Voice Over Quantum) — открытый бессерверный мессенджер, клиент голосовых и ASCII-видеозвонков, а также FidoNet-подобная BBS поверх Nostr и Tor.\n\nБез номера телефона, без email, без центральных серверов и без телеметрии. Криптографическая идентичность хранится только на вашем устройстве.\n\nПОСТКВАНТОВАЯ КРИПТОГРАФИЯ\n• Тройной гибридный обмен ключами: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.\n• Прямая секретность (Forward Secrecy) для каждого сообщения через Double Ratchet поверх NIP-44 и защита метаданных NIP-59 Gift Wrap.\n• Шифрованная локальная база данных (SQLite3MC / SQLCipher + Argon2id) и самоуничтожающиеся медиа (Burn-After-Read).\n\nГОЛОСОВЫЕ И ВИДЕОЗВОНКИ В СТИЛЕ МАТРИЦЫ\n• Звук Opus HD для чёткой широкополосной голосовой связи.\n• Сверхнизкобитрейтный режим Codec2 (1.2 кбит/с) для стабильных звонков через Tor и слабые мобильные сети.\n• Встроенный DSP-скремблер голоса (маскировка тембра и формант).\n• Сквозные E2E видеозвонки в стиле Матрицы (ASCII-видео в реальном времени с минимальным расходом трафика).\n\nРЕЖИМЫ ПРИВАТНОСТИ И ТРАНСПОРТА\n• Clearnet: прямое подключение к публичным релеям Nostr.\n• Standard: автоматическая маршрутизация через Tor при его наличии.\n• Secret (fail-closed): строго только Tor с выравниванием пакетов и фоновым cover-трафиком, без выхода в clearnet.\n\nСООБЩЕСТВА И ОВЕРЛЕЙНЫЕ СЕТИ\n• Децентрализованные эхоконференции в стиле FidoNet BBS с древовидными обсуждениями.\n• Закрытые секретные группы по приглашениям с групповым E2E-шифрованием.\n• Изолированные приватные оверлейные сети с общим ключом сети.\n\nОТКРЫТЫЙ ИСХОДНЫЙ КОД\nЛицензия GNU GPLv3. Кроссплатформенные клиенты для Android, Linux, macOS и Windows.\nИсходный код: https://github.com/v33r1e/voq\n",
+          "zh-CN": "VOQ（Voice Over Quantum）是一款基于 Nostr 与 Tor 的开源无服务器加密通讯工具，集成了语音通话、黑客帝国风格 ASCII 视频通话以及 FidoNet 风格去中心化 BBS 论坛。\n\n无需手机号、无需邮箱、无中心服务器、零遥测追踪。你的加密身份密钥仅保存在本地设备中。\n\n后量子加密安全\n• 三重混合密钥交换：X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864。\n• 基于 NIP-44 的 Double Ratchet 逐条前向保密，结合 NIP-59 Gift Wrap 隐藏通信元数据。\n• 本地加密数据库（SQLite3MC / SQLCipher + Argon2id）与阅后即焚媒体（Burn-After-Read）。\n\nOpus / Codec2 语音与黑客帝国风视频通话\n• Opus HD 宽带音频，提供清晰的端到端加密语音通话。\n• Codec2（1.2 kbps）超低码率语音模式，专为 Tor 网络与弱网环境优化。\n• 内置 DSP 实时变声混淆器（音调与共振峰掩码）。\n• 黑客帝国风格端到端加密 ASCII 视频通话，以极低带宽呈现实时终端美学视频流。\n\n三种隐私传输模式\n• Clearnet：直连公共 Nostr 中继节点。\n• Standard：检测到 Tor 时自动优先走 Tor 通道。\n• Secret（故障关闭）：强制仅通过 Tor 通信，启用数据包填充与掩护流量，绝不回落至明网。\n\n去中心化社区与覆盖网络\n• FidoNet 风格去中心化 BBS 讨论区，支持主题线索讨论。\n• 仅限邀请的端到端加密私密群组。\n• 支持共享网络密钥的隔离私有覆盖网络。\n\n完全自由开源\n采用 GNU GPLv3 许可证，提供 Android、Linux、macOS 与 Windows 跨平台客户端。\n源代码：https://github.com/v33r1e/voq\n"
+        },
+        "icon": {
+          "en-US": {
+            "name": "/io.github.v33r1e.voq/en-US/icon_1EudYZEl_4LgcasgEXiuEQRH1QjL3hLr_jxMr-tz5Q4=.png",
+            "sha256": "d44b9d619125ff82e071ab201178ae110447d508cbde12ebfe3c4cafeb73e50e",
+            "size": 14352
+          }
+        },
+        "preferredSigner": "35650df12e81f5624f57ad5d3ce50c6391de4a4a7db8a851a46a1424ad1c23ba"
+      },
+      "versions": {
+        "340b78c3749f3f965d0f7f667320f76e4a0cc3136794fd9cb73e57f29d1d8465": {
+          "added": 1798622035000,
+          "file": {
+            "name": "/io.github.v33r1e.voq_90.apk",
+            "sha256": "340b78c3749f3f965d0f7f667320f76e4a0cc3136794fd9cb73e57f29d1d8465",
+            "size": 17983883
+          },
+          "manifest": {
+            "nativecode": [
+              "arm64-v8a",
+              "armeabi-v7a"
+            ],
+            "versionName": "1.0.90",
+            "versionCode": 90,
+            "usesSdk": {
+              "minSdkVersion": 26,
+              "targetSdkVersion": 34
+            },
+            "signer": {
+              "sha256": [
+                "35650df12e81f5624f57ad5d3ce50c6391de4a4a7db8a851a46a1424ad1c23ba"
+              ]
+            },
+            "usesPermission": [
+              {
+                "name": "android.permission.INTERNET"
+              },
+              {
+                "name": "android.permission.ACCESS_NETWORK_STATE"
+              },
+              {
+                "name": "android.permission.RECORD_AUDIO"
+              },
+              {
+                "name": "android.permission.MODIFY_AUDIO_SETTINGS"
+              },
+              {
+                "name": "android.permission.CAMERA"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+              },
+              {
+                "name": "android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+              },
+              {
+                "name": "android.permission.POST_NOTIFICATIONS"
+              },
+              {
+                "name": "android.permission.WAKE_LOCK"
+              },
+              {
+                "name": "android.permission.ACCESS_WIFI_STATE"
+              },
+              {
+                "name": "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+              },
+              {
+                "name": "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+              },
+              {
+                "name": "android.permission.VIBRATE"
+              },
+              {
+                "name": "android.permission.USE_FULL_SCREEN_INTENT"
+              },
+              {
+                "name": "android.permission.DISABLE_KEYGUARD"
+              },
+              {
+                "name": "android.permission.SYSTEM_ALERT_WINDOW"
+              },
+              {
+                "name": "android.permission.REORDER_TASKS"
+              },
+              {
+                "name": "android.permission.MANAGE_OWN_CALLS"
+              },
+              {
+                "name": "android.permission.USE_BIOMETRIC"
+              },
+              {
+                "name": "android.permission.USE_FINGERPRINT"
+              },
+              {
+                "name": "io.github.v33r1e.voq.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

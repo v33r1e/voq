@@ -1,0 +1,62 @@
+{
+  "version_name": "1.0.90",
+  "version_code": 90,
+  "released_at": 1798617946,
+  "release_notes": "VOQ v1.0.90: unified io.github.v33r1e.voq app ID, F-Droid compliant flavor (voq-fdroid.apk), deterministic procedural FOSS ringtone, 7-language store metadata, and cross-platform packaging support. Note: Android users upgrading from legacy org.nostr.golded should back up their nsec key before installing io.github.v33r1e.voq.",
+  "downloads": [
+    {
+      "id": "android",
+      "os": "android",
+      "label": "Android (Standard APK)",
+      "path": "/downloads/voq.apk",
+      "file_name": "voq.apk",
+      "size": 17996959,
+      "sha256": "0382b5b865da77deb13e4a02c856fe1f084db020a98c4456a02b494abba24fe2"
+    },
+    {
+      "id": "android-fdroid",
+      "os": "android-fdroid",
+      "label": "Android (F-Droid APK)",
+      "path": "/downloads/voq-fdroid.apk",
+      "file_name": "voq-fdroid.apk",
+      "size": 17983883,
+      "sha256": "340b78c3749f3f965d0f7f667320f76e4a0cc3136794fd9cb73e57f29d1d8465"
+    },
+    {
+      "id": "windows",
+      "os": "windows",
+      "label": "Windows x64 (Setup .exe)",
+      "path": "/downloads/VOQ-Setup-x64.exe",
+      "file_name": "VOQ-Setup-x64.exe",
+      "size": 8449560,
+      "sha256": "d24cb2d6934e7069baa9a69c7a1fc0c6172a3906a761bdb935ab0ab1c3a5eca8"
+    },
+    {
+      "id": "macos",
+      "os": "macos",
+      "label": "macOS Apple Silicon (Installer)",
+      "path": "/downloads/voq-installer-macos-arm64.sh",
+      "file_name": "voq-installer-macos-arm64.sh",
+      "size": 10098994,
+      "sha256": "6d6d99ad19120f4b2dfa92621f6527a1957526a4ca310d559b2b8813efe63b96"
+    },
+    {
+      "id": "linux-amd64",
+      "os": "linux-amd64",
+      "label": "Linux x86_64 (Installer)",
+      "path": "/downloads/voq-installer-linux-amd64.sh",
+      "file_name": "voq-installer-linux-amd64.sh",
+      "size": 10590676,
+      "sha256": "ca0383350960fd1482ab6eb28f432946184a9f8d6f025db475d87a32b9c211b8"
+    },
+    {
+      "id": "linux-arm64",
+      "os": "linux-arm64",
+      "label": "Linux ARM64 (Installer)",
+      "path": "/downloads/voq-installer-linux-arm64.sh",
+      "file_name": "voq-installer-linux-arm64.sh",
+      "size": 9737716,
+      "sha256": "74b3fba9c7ba90ab4268483fee20673101ac8bf17a2cd9d4b114fb81cdcc43c5"
+    }
+  ]
+}

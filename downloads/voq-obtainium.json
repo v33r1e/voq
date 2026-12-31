@@ -1,0 +1,9 @@
+{
+  "id": "io.github.v33r1e.voq",
+  "url": "https://github.com/v33r1e/voq",
+  "author": "v33r1e",
+  "name": "VOQ",
+  "preferredApkIndex": 0,
+  "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":false,\"dontSortReleasesList\":false,\"useLatestAssetDateAsReleaseDate\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"\",\"matchGroupToUse\":\"\",\"versionDetection\":true,\"releaseDateAsVersion\":false,\"useVersionCodeAsOSVersion\":false,\"apkFilterRegEx\":\"^voq\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":false,\"appName\":\"VOQ\",\"appAuthor\":\"v33r1e\",\"shizukuPretendOrInstall\":false,\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"PQC Nostr/Tor messenger: Opus/Codec2 voice, Matrix-style ASCII video & BBS\",\"refreshBeforeDownload\":false}",
+  "overrideSource": "GitHub"
+}

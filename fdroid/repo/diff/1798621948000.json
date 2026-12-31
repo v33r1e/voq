@@ -1,0 +1,27 @@
+{
+  "repo": {
+    "icon": {
+      "en-US": {
+        "sha256": "24c07e62164f9268defe615bf0aacaa4168f9daca94df44015092171b569272b",
+        "size": 15404
+      }
+    },
+    "timestamp": 1798622075000
+  },
+  "packages": {
+    "io.github.v33r1e.voq": {
+      "metadata": {
+        "added": 1798622035000,
+        "lastUpdated": 1798622035000
+      },
+      "versions": {
+        "340b78c3749f3f965d0f7f667320f76e4a0cc3136794fd9cb73e57f29d1d8465": {
+          "added": 1798622035000,
+          "file": {
+            "name": "/io.github.v33r1e.voq_90.apk"
+          }
+        }
+      }
+    }
+  }
+}
