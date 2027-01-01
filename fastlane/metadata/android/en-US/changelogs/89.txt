@@ -1,4 +1,4 @@
 • Resilient Nostr & Blossom transport with dynamic signed endpoints rotation
 • Opus HD and 1.2 kbps Codec2 encrypted voice calls with DSP scrambler
 • Matrix-style E2E ASCII video calls over Nostr & Tor
-• Triple-hybrid PQC (X25519 + ML-KEM-1024 + Classic McEliece) and Tor Secret mode
+• Triple-hybrid PQC (secp256k1 + ML-KEM-768 + HQC-128) and Tor Secret mode

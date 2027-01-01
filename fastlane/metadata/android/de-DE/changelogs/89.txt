@@ -1,4 +1,4 @@
 • Ausfallsicherer Nostr- und Blossom-Transport mit signierter Endpunkt-Rotation
 • Verschlüsselte Sprachanrufe in Opus HD und Codec2 (1,2 kbit/s) mit DSP-Scrambler
 • Ende-zu-Ende-verschlüsselte Matrix-ASCII-Videoanrufe über Nostr und Tor
-• Dreifach-hybride PQC (X25519 + ML-KEM-1024 + Classic McEliece) und Tor-Secret-Modus
+• Dreifach-hybride PQC (secp256k1 + ML-KEM-768 + HQC-128) und Tor-Secret-Modus

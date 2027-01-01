@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -196,13 +197,133 @@ func BuildSignedNostrEvent(kind int, content string, tags [][]string, schnorrPri
 
 // SimpleRelayClient provides lightweight WebSocket publish capability for release events.
 type SimpleRelayClient struct {
-	URL  string
-	conn net.Conn
-	br   *bufio.Reader
-	mu   sync.Mutex
+	URL      string
+	conn     net.Conn
+	br       *bufio.Reader
+	mu       sync.Mutex
+	viaProxy bool
+}
+
+// resolveSOCKS5ProxyAddr returns a configured SOCKS5 proxy host:port from the environment,
+// or "" if direct dialing should be used. Supported env vars (in priority order):
+// NOSTR_SOCKS5_PROXY, SOCKS5_PROXY, ALL_PROXY, all_proxy.
+func resolveSOCKS5ProxyAddr() string {
+	for _, key := range []string{"NOSTR_SOCKS5_PROXY", "SOCKS5_PROXY", "ALL_PROXY", "all_proxy"} {
+		val := strings.TrimSpace(os.Getenv(key))
+		if val == "" {
+			continue
+		}
+		if strings.Contains(val, "://") {
+			u, err := url.Parse(val)
+			if err != nil {
+				// Return raw trimmed value so dialViaSOCKS5 fails closed instead of falling back to clearnet.
+				return val
+			}
+			scheme := strings.ToLower(u.Scheme)
+			if scheme != "socks5" && scheme != "socks5h" {
+				// Non-SOCKS5 proxy scheme configured explicitly — still fail closed rather than bypassing.
+				return val
+			}
+			return u.Host
+		}
+		return val
+	}
+	return ""
+}
+
+// dialViaSOCKS5 establishes a TCP tunnel through an RFC 1928 SOCKS5 proxy using ATYP=0x03
+// (DOMAINNAME) so DNS resolution is performed remotely by the proxy (zero local DNS leak).
+// Fails closed on any error; never falls back to direct clearnet connections.
+func dialViaSOCKS5(ctx context.Context, proxyAddr, targetAddr string, timeout time.Duration) (net.Conn, error) {
+	targetHost, targetPortStr, err := net.SplitHostPort(targetAddr)
+	if err != nil {
+		return nil, fmt.Errorf("socks5 invalid target %q: %w", targetAddr, err)
+	}
+	portNum, err := strconv.Atoi(targetPortStr)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("socks5 invalid target port %q", targetPortStr)
+	}
+	if len(targetHost) == 0 || len(targetHost) > 255 {
+		return nil, fmt.Errorf("socks5 target host length invalid: %d", len(targetHost))
+	}
+
+	d := net.Dialer{Timeout: timeout}
+	conn, err := d.DialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, fmt.Errorf("socks5 proxy dial %s failed: %w", proxyAddr, err)
+	}
+
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline)
+
+	// 1. Greeting: VER=0x05, NMETHODS=1, METHOD=0x00 (No Authentication)
+	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 greeting write failed: %w", err)
+	}
+	var authResp [2]byte
+	if _, err := io.ReadFull(conn, authResp[:]); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 greeting read failed: %w", err)
+	}
+	if authResp[0] != 0x05 || authResp[1] != 0x00 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 authentication rejected: ver=0x%02x method=0x%02x", authResp[0], authResp[1])
+	}
+
+	// 2. CONNECT request: VER=0x05, CMD=0x01 (CONNECT), RSV=0x00, ATYP=0x03 (DOMAINNAME)
+	req := make([]byte, 0, 7+len(targetHost))
+	req = append(req, 0x05, 0x01, 0x00, 0x03, byte(len(targetHost)))
+	req = append(req, targetHost...)
+	req = append(req, byte(portNum>>8), byte(portNum&0xff))
+	if _, err := conn.Write(req); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 connect write failed: %w", err)
+	}
+
+	// 3. CONNECT reply: VER, REP, RSV, ATYP, BND.ADDR, BND.PORT
+	var hdr [4]byte
+	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 connect reply read failed: %w", err)
+	}
+	if hdr[0] != 0x05 || hdr[1] != 0x00 {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 connect to %s failed: reply code 0x%02x", targetAddr, hdr[1])
+	}
+
+	var drainLen int
+	switch hdr[3] {
+	case 0x01: // IPv4 + 2-byte port
+		drainLen = 4 + 2
+	case 0x04: // IPv6 + 2-byte port
+		drainLen = 16 + 2
+	case 0x03: // DOMAINNAME: 1-byte length + domain + 2-byte port
+		var lenBuf [1]byte
+		if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("socks5 bind domain length read failed: %w", err)
+		}
+		drainLen = int(lenBuf[0]) + 2
+	default:
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 unsupported bind atyp 0x%02x", hdr[3])
+	}
+	if _, err := io.CopyN(io.Discard, conn, int64(drainLen)); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("socks5 bind addr drain failed: %w", err)
+	}
+
+	_ = conn.SetDeadline(time.Time{})
+	return conn, nil
 }
 
 // DialRelay connects to a Nostr relay via ws:// or wss://.
+// When a SOCKS5 proxy is configured via NOSTR_SOCKS5_PROXY / SOCKS5_PROXY / ALL_PROXY,
+// all relay connections are routed strictly through SOCKS5 with remote DNS resolution (fail-closed).
 func DialRelay(ctx context.Context, relayURL string) (*SimpleRelayClient, error) {
 	u, err := url.Parse(relayURL)
 	if err != nil {
@@ -218,8 +339,17 @@ func DialRelay(ctx context.Context, relayURL string) (*SimpleRelayClient, error)
 		}
 	}
 
-	d := net.Dialer{Timeout: 10 * time.Second}
-	netConn, err := d.DialContext(ctx, "tcp", host)
+	proxyAddr := resolveSOCKS5ProxyAddr()
+	viaProxy := proxyAddr != ""
+	handshakeTimeout := 10 * time.Second
+	var netConn net.Conn
+	if viaProxy {
+		handshakeTimeout = 20 * time.Second
+		netConn, err = dialViaSOCKS5(ctx, proxyAddr, host, 25*time.Second)
+	} else {
+		d := net.Dialer{Timeout: 10 * time.Second}
+		netConn, err = d.DialContext(ctx, "tcp", host)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +359,7 @@ func DialRelay(ctx context.Context, relayURL string) (*SimpleRelayClient, error)
 		tlsConn := tls.Client(netConn, &tls.Config{
 			ServerName: u.Hostname(),
 		})
-		_ = tlsConn.SetDeadline(time.Now().Add(10 * time.Second))
+		_ = tlsConn.SetDeadline(time.Now().Add(handshakeTimeout))
 		if err := tlsConn.Handshake(); err != nil {
 			_ = tlsConn.Close()
 			return nil, fmt.Errorf("TLS handshake failed: %w", err)
@@ -261,7 +391,7 @@ func DialRelay(ctx context.Context, relayURL string) (*SimpleRelayClient, error)
 		path, u.Host, secKey,
 	)
 
-	_ = rawConn.SetDeadline(time.Now().Add(10 * time.Second))
+	_ = rawConn.SetDeadline(time.Now().Add(handshakeTimeout))
 	if _, err := rawConn.Write([]byte(req)); err != nil {
 		_ = rawConn.Close()
 		return nil, err
@@ -281,11 +411,13 @@ func DialRelay(ctx context.Context, relayURL string) (*SimpleRelayClient, error)
 			break
 		}
 	}
+	_ = rawConn.SetDeadline(time.Time{})
 
 	return &SimpleRelayClient{
-		URL:  relayURL,
-		conn: rawConn,
-		br:   br,
+		URL:      relayURL,
+		conn:     rawConn,
+		br:       br,
+		viaProxy: viaProxy,
 	}, nil
 }
 
@@ -303,14 +435,21 @@ func (rc *SimpleRelayClient) Publish(ctx context.Context, ev *models.Event) (boo
 		return false, "", err
 	}
 
-	_ = rc.conn.SetWriteDeadline(time.Now().Add(8 * time.Second))
+	writeTimeout := 8 * time.Second
+	readTimeout := 5 * time.Second
+	if rc.viaProxy {
+		writeTimeout = 20 * time.Second
+		readTimeout = 15 * time.Second
+	}
+
+	_ = rc.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err := rc.writeTextFrame(string(payload)); err != nil {
 		return false, "", err
 	}
 	_ = rc.conn.SetWriteDeadline(time.Time{})
 
-	// Wait up to 5 seconds for explicit OK response
-	deadline := time.Now().Add(5 * time.Second)
+	// Wait for explicit OK response
+	deadline := time.Now().Add(readTimeout)
 	_ = rc.conn.SetReadDeadline(deadline)
 	defer func() { _ = rc.conn.SetReadDeadline(time.Time{}) }()
 
@@ -381,7 +520,11 @@ func (rc *SimpleRelayClient) PublishBatch(ctx context.Context, events []*models.
 	}
 
 	pending := make(map[string]bool, len(events))
-	_ = rc.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	writeTimeout := 15 * time.Second
+	if rc.viaProxy {
+		writeTimeout = 35 * time.Second
+	}
+	_ = rc.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	for _, ev := range events {
 		if ev == nil {
 			continue
@@ -399,8 +542,13 @@ func (rc *SimpleRelayClient) PublishBatch(ctx context.Context, events []*models.
 	_ = rc.conn.SetWriteDeadline(time.Time{})
 
 	waitDur := 6*time.Second + time.Duration(len(events))*250*time.Millisecond
-	if waitDur > 20*time.Second {
-		waitDur = 20 * time.Second
+	maxWait := 20 * time.Second
+	if rc.viaProxy {
+		waitDur = 14*time.Second + time.Duration(len(events))*600*time.Millisecond
+		maxWait = 45 * time.Second
+	}
+	if waitDur > maxWait {
+		waitDur = maxWait
 	}
 	deadline := time.Now().Add(waitDur)
 	defer func() { _ = rc.conn.SetReadDeadline(time.Time{}) }()
@@ -693,7 +841,13 @@ func (rc *SimpleRelayClient) VerifyEventStored(ctx context.Context, ev *models.E
 	if err != nil {
 		return false, err
 	}
-	_ = rc.conn.SetWriteDeadline(time.Now().Add(8 * time.Second))
+	writeTimeout := 8 * time.Second
+	readTimeout := 8 * time.Second
+	if rc.viaProxy {
+		writeTimeout = 15 * time.Second
+		readTimeout = 20 * time.Second
+	}
+	_ = rc.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err := rc.writeTextFrame(string(reqPayload)); err != nil {
 		_ = rc.conn.SetWriteDeadline(time.Time{})
 		return false, err
@@ -710,7 +864,7 @@ func (rc *SimpleRelayClient) VerifyEventStored(ctx context.Context, ev *models.E
 		}
 	}()
 
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(readTimeout)
 	found := false
 	for {
 		if ctx.Err() != nil {

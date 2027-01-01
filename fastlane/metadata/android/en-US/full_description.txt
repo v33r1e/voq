@@ -3,7 +3,7 @@ VOQ (Voice Over Quantum) is an open-source, serverless messenger, voice & ASCII 
 No phone numbers, no email, no central servers, and no telemetry. Your cryptographic identity lives only on your device.
 
 POST-QUANTUM CRYPTOGRAPHY
-• Triple-hybrid key exchange: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.
+• Triple-hybrid key exchange: secp256k1 + ML-KEM-768 (FIPS 203) + HQC-128.
 • Per-message forward secrecy via Double Ratchet over NIP-44 and NIP-59 Gift Wrap metadata protection.
 • Encrypted local database (SQLite3MC / SQLCipher + Argon2id) and Burn-After-Read media.
 

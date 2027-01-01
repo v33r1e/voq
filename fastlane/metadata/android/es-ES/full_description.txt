@@ -3,7 +3,7 @@ VOQ (Voice Over Quantum) es un mensajero libre y sin servidores, cliente de llam
 Sin número de teléfono, sin correo electrónico, sin servidores centrales y sin telemetría. Tu identidad criptográfica vive únicamente en tu dispositivo.
 
 CRIPTOGRAFÍA POSCUÁNTICA
-• Intercambio de claves triple híbrido: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864.
+• Intercambio de claves triple híbrido: secp256k1 + ML-KEM-768 (FIPS 203) + HQC-128.
 • Secreto hacia adelante por mensaje con Double Ratchet sobre NIP-44 y protección de metadatos NIP-59 Gift Wrap.
 • Base de datos local cifrada (SQLite3MC / SQLCipher + Argon2id) y archivos efímeros (Burn-After-Read).
 

@@ -3,7 +3,7 @@ VOQ（Voice Over Quantum）是一款基于 Nostr 与 Tor 的开源无服务器�
 无需手机号、无需邮箱、无中心服务器、零遥测追踪。你的加密身份密钥仅保存在本地设备中。
 
 后量子加密安全
-• 三重混合密钥交换：X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864。
+• 三重混合密钥交换：secp256k1 + ML-KEM-768 (FIPS 203) + HQC-128。
 • 基于 NIP-44 的 Double Ratchet 逐条前向保密，结合 NIP-59 Gift Wrap 隐藏通信元数据。
 • 本地加密数据库（SQLite3MC / SQLCipher + Argon2id）与阅后即焚媒体（Burn-After-Read）。
 

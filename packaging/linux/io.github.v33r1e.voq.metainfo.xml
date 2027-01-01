@@ -19,7 +19,7 @@
       built on Nostr and Tor. No phone numbers, no email, no central servers, and zero telemetry.
     </p>
     <ul>
-      <li>Triple-hybrid Post-Quantum Cryptography: X25519 + ML-KEM-1024 (FIPS 203) + Classic McEliece 348864</li>
+      <li>Triple-hybrid Post-Quantum Cryptography: secp256k1 + ML-KEM-768 (FIPS 203) + HQC-128</li>
       <li>Forward secrecy per message via Double Ratchet over NIP-44 and NIP-59 Gift Wrap</li>
       <li>Opus HD broadband voice and 1.2 kbps Codec2 ultra-low-bitrate mode for Tor, plus built-in DSP voice scrambler</li>
       <li>Matrix-style E2E ASCII video calls with real-time low-bandwidth encryption</li>
@@ -58,6 +58,11 @@
     <name>v33r1e</name>
   </developer>
 
+  <branding>
+    <color type="primary" scheme_preference="light">#f0b90b</color>
+    <color type="primary" scheme_preference="dark">#1b2230</color>
+  </branding>
+
   <url type="homepage">https://v33r1e.github.io/voq/</url>
   <url type="vcs-browser">https://github.com/v33r1e/voq</url>
   <url type="bugtracker">https://github.com/v33r1e/voq/issues</url>
@@ -65,11 +70,11 @@
   <screenshots>
     <screenshot type="default">
       <caption>Post-quantum encrypted direct chat, BBS echo conferences, and Tor Secret mode</caption>
-      <image type="source" width="1280" height="720">https://raw.githubusercontent.com/v33r1e/voq/main/packaging/linux/screenshots/1_desktop_chat_bbs.png</image>
+      <image type="source" width="1280" height="720">https://raw.githubusercontent.com/v33r1e/voq/v1.0.90/packaging/linux/screenshots/1_desktop_chat_bbs.png</image>
     </screenshot>
     <screenshot>
       <caption>Encrypted Opus HD / Codec2 1.2 kbps voice and Matrix-style E2E ASCII video call</caption>
-      <image type="source" width="1280" height="720">https://raw.githubusercontent.com/v33r1e/voq/main/packaging/linux/screenshots/2_desktop_matrix_call.png</image>
+      <image type="source" width="1280" height="720">https://raw.githubusercontent.com/v33r1e/voq/v1.0.90/packaging/linux/screenshots/2_desktop_matrix_call.png</image>
     </screenshot>
   </screenshots>
 

@@ -1,23 +1,25 @@
 # Zapstore Publishing Manifest (https://zapstore.dev)
-# Publishes VOQ (io.github.v33r1e.voq) release metadata via Nostr relays.
-name: VOQ
-identifier: io.github.v33r1e.voq
-summary: "PQC Nostr/Tor messenger: Opus/Codec2 voice, Matrix-style ASCII video & BBS"
-description: |
-  VOQ (Voice Over Quantum) is an open-source, serverless messenger, voice &
-  ASCII video call client, and FidoNet-style BBS built on Nostr and Tor.
-
-  - Triple-hybrid Post-Quantum Cryptography: X25519 + ML-KEM-1024 + Classic McEliece 348864
-  - Forward secrecy per message via Double Ratchet over NIP-44 & NIP-59 Gift Wrap
-  - Opus HD broadband voice + Codec2 (1.2 kbps) ultra-low-bitrate mode for Tor
-  - Built-in DSP voice scrambler & Matrix-style E2E ASCII video calls
-  - Fail-closed Tor-only Secret mode with cover traffic & traffic padding
-  - FidoNet-style BBS echo conferences, Secret Groups & private overlay networks
-  - Zero phone numbers, zero email, zero central servers, zero telemetry (GNU GPLv3)
-
+# Compatible with zsp v2.2.0 strict YAML schema.
 repository: https://github.com/v33r1e/voq
-homepage: https://v33r1e.github.io/voq
+release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+match: '^voq\.apk$'
+metadata_sources: []
+
+name: VOQ Messenger
+summary: "Open-Source Post-Quantum Messenger, Low-Bitrate Voice Client, and BBS Over Nostr"
+description: |
+  **VOQ (Voice Over Quantum) Launches Open-Source Post-Quantum Messenger, Low-Bitrate Voice Client, and BBS Over Nostr**
+
+  VOQ is a free, open-source (GNU GPL-3.0) communication suite designed for environments where central servers, phone-number KYC, push-notification gateways, and high-bandwidth connections cannot be trusted or assumed. Built in a single native Go codebase for macOS, Linux, Windows, Android, and Terminal (TUI), VOQ operates directly over public, private, or Tor .onion Nostr relays.
+
+  **Defense-in-Depth Cryptography:** To protect against "harvest-now, decrypt-later" adversaries and potential cryptanalytic breakthroughs in a single mathematical family, VOQ implements a Triple-Hybrid Key Encapsulation combiner (secp256k1 + ML-KEM-768 + HQC-128) integrated into a Double Ratchet protocol. Direct messages are wrapped in three-layer NIP-59 Gift Wrap envelopes with fixed-bucket padding and background Cover Traffic. Software updates distributed over Nostr are verified using hybrid Ed25519 + ML-DSA-65 (FIPS 204) post-quantum signatures.
+
+  **Resilient Voice & Isolated Networks:** Beyond encrypted chat and Secret Groups, VOQ includes an adaptive voice engine capable of dropping down to Codec2 at 1.2 kbps—making encrypted voice calls viable over Tor circuits and constrained links—paired with a real-time DSP voice scrambler. Teams and communities can also create completely isolated overlay networks via a 64-hex `network_key` alongside FidoNet-style offline-capable echo conferences.
+
+  **Availability:** VOQ is available now under the GNU General Public License v3.0 at [https://v33r1e.github.io/voq/](https://v33r1e.github.io/voq/) and [https://github.com/v33r1e/voq](https://github.com/v33r1e/voq).
+
 license: GPL-3.0-or-later
+website: https://v33r1e.github.io/voq
 
 tags:
   - nostr
@@ -36,7 +38,3 @@ images:
   - fastlane/metadata/android/en-US/images/phoneScreenshots/2_voice_matrix_video.png
   - fastlane/metadata/android/en-US/images/phoneScreenshots/3_tor_secret_mode.png
   - fastlane/metadata/android/en-US/images/phoneScreenshots/4_bbs_echo_conferences.png
-
-release_source: https://github.com/v33r1e/voq/releases
-assets:
-  - ^voq\.apk$
